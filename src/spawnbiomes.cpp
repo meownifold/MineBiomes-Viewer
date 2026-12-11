@@ -1,4 +1,5 @@
 #include "spawnbiomes.h"
+#include "biomeengine.h"
 
 #include <algorithm>
 #include <climits>
@@ -11,13 +12,13 @@ bool isSpawnBiomeTarget(int mc, int id)
         id != deep_dark && id != sulfur_caves;
 }
 
-// QWorld::estimateSurface uses floor(mapApproxHeight(x >> 2, z >> 2)).
+// QWorld::estimateSurface uses floor(viewerApproxHeight(x >> 2, z >> 2)).
 bool genEstimatedSurface(const Generator &g, Range r, int *ids, int *heights)
 {
     int qx = r.x >> 2, qz = r.z >> 2;
     int qw = ((r.x+r.sx-1) >> 2)-qx+1, qh = ((r.z+r.sz-1) >> 2)-qz+1;
     std::vector<float> estimates(qw*qh);
-    if (mapApproxHeight(estimates.data(),nullptr,&g,nullptr,qx,qz,qw,qh))
+    if (viewerApproxHeight(estimates.data(),nullptr,&g,nullptr,qx,qz,qw,qh))
         return false;
     auto bounds = std::minmax_element(estimates.begin(), estimates.end());
     int low = (int(std::floor(*bounds.first))-2) >> 2;
@@ -34,7 +35,7 @@ bool genEstimatedSurface(const Generator &g, Range r, int *ids, int *heights)
             voronoiAccess3D(g.sha,x,y,z,&x4,&y4,&z4);
             int &id = cache[((y4-low)*src.sz+(z4-src.z))*src.sx+(x4-src.x)];
             if (id < 0)
-                id = sampleBiomeNoise(&g.bn,nullptr,x4,y4,z4,nullptr,0);
+                id = viewerBiomeAt(&g,4,x4,y4,z4);
             ids[j*r.sx+i] = id;
         }
     }
@@ -52,7 +53,7 @@ static bool collectCpuMinima(const Generator &g,Range area,bool surface,SpawnBio
             Range r{1,area.x+dx,area.z+dz,std::min(tile,area.sx-dx),
                     std::min(tile,area.sz-dz),area.y,1};
             cache.resize(getMinCacheSize(&g,1,r.sx,1,r.sz));
-            if (surface ? !genEstimatedSurface(g,r,cache.data()) : genBiomes(&g,cache.data(),r)!=0)
+            if (surface ? !genEstimatedSurface(g,r,cache.data()) : viewerGenerate(&g,cache.data(),r)!=0)
                 return false;
             for (int j=0; j<r.sz; ++j) {
                 int z = r.z-result.spawn.z+j;

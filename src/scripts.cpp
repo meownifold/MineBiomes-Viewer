@@ -1,4 +1,5 @@
 #include "scripts.h"
+#include "biomeengine.h"
 
 #include "search.h"
 #include "util.h"
@@ -108,7 +109,7 @@ static int l_getBiomeAt(lua_State *L)
     }
     lua_Integer id = none;
     if (validPos(x, y, z))
-        id = getBiomeAt(&env->g, 1, x, y, z);
+        id = viewerBiomeAt(&env->g, 1, x, y, z);
     lua_pushinteger(L, id);
     return 1;
 }

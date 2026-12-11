@@ -1,4 +1,5 @@
 #include "exportdialog.h"
+#include "biomeengine.h"
 #include "ui_exportdialog.h"
 
 #include "mainwindow.h"
@@ -36,7 +37,7 @@ void ExportWorker::runWorkItem(const ExportWorkItem& work)
     }
 
     int *ids = allocCache(&g, r);
-    genBiomes(&g, ids, r);
+    viewerGenerate(&g, ids, r);
 
     uchar *rgb = new uchar[r.sx * r.sz * 3];
     biomesToImage(rgb, g_biomeColors, ids, r.sx, r.sz, 1, 1);

@@ -1,4 +1,5 @@
 #include "world.h"
+#include "biomeengine.h"
 
 #include "util.h"
 #include "viewercuda.h"
@@ -241,7 +242,7 @@ void getStructs(std::vector<VarPos> *out, const StructureConfig sconf,
                 }
                 else if (sconf.structType == Ruined_Portal || sconf.structType == Ruined_Portal_N)
                 {
-                    id = getBiomeAt(&g, 4, (p.x >> 2) + 2, 0, (p.z >> 2) + 2);
+                    id = viewerBiomeAt(&g, 4, (p.x >> 2) + 2, 0, (p.z >> 2) + 2);
                 }
                 else if (sconf.structType == Fortress)
                 {
@@ -302,7 +303,7 @@ void applyHeightShading(unsigned char *rgb, Range r,
     }
     else if (ps == 0 && r.scale == 4)
     {
-        mapApproxHeight(&buf[0], 0, g, sn, px, pz, pw, ph);
+        viewerApproxHeight(&buf[0], 0, g, sn, px, pz, pw, ph);
     }
     else
     {
@@ -314,7 +315,7 @@ void applyHeightShading(unsigned char *rgb, Range r,
                 int samplex = (((px + i) << ps)) * r.scale / 4;
                 int samplez = (((pz + j) << ps)) * r.scale / 4;
                 float y = 0;
-                mapApproxHeight(&y, 0, g, sn, samplex, samplez, 1, 1);
+                viewerApproxHeight(&y, 0, g, sn, samplex, samplez, 1, 1);
                 buf[j*pw+i] = y;
             }
         }
@@ -459,7 +460,7 @@ void Quad::run()
             return;
         }
 
-        int y = (scale > 1) ? wi.y >> 2 : wi.y;
+        int y = viewerCellY(wi.y, scale);
         int x = ti*pixs, z = tj*pixs, w = pixs, h = pixs;
         r = {scale, x, z, w, h, y, 1};
 
@@ -467,8 +468,10 @@ void Quad::run()
         if (!biomes) return;
 
         int err = 0;
-        if (!cudaEndBiomeTile(*g,r,biomes) && !cudaOverworldBiomeTile(*g,r,biomes,viewerMapPrecision()))
-            err = genBiomes(g, biomes, r);
+        if (dim == DIM_OVERWORLD && wi.mc >= MC_1_18 && g->bn.nptype >= 0 && lopt.activeDisp() == 0)
+            err = viewerClimate(g, biomes, r, g->bn.nptype);
+        else if (!cudaEndBiomeTile(*g,r,biomes) && !cudaOverworldBiomeTile(*g,r,biomes,viewerMapPrecision()))
+            err = viewerGenerate(g, biomes, r);
         if (err)
         {
             fprintf(
@@ -607,7 +610,8 @@ void Level::init4map(QWorld *w, int pix, int layerscale)
         if (wi.mc >= MC_1_18)
         {
             int nmax = lopt.activeDisp();
-            setClimateParaSeed(&g.bn, wi.seed, wi.large, g.bn.nptype, nmax);
+            if (nmax > 0)
+                setClimateParaSeed(&g.bn, wi.seed, wi.large, g.bn.nptype, nmax);
         }
         else if (wi.mc <= MC_B1_7)
         {
@@ -886,14 +890,18 @@ int QWorld::getBiome(Pos p)
     {
         g = &lvb[activelv].g;
         scale = lvb[activelv].blocks / lvb[activelv].pixs;
-        p.x = p.x / scale - (p.x < 0);
-        p.z = p.z / scale - (p.z < 0);
-        if (scale != 1)
-            y /= 4;
+        p.x = viewerCell(p.x, scale);
+        p.z = viewerCell(p.z, scale);
+        y = viewerCellY(y, scale);
     }
 
-    int id = getBiomeAt(g, scale, p.x, y, p.z);
-    return id;
+    if (dim == DIM_OVERWORLD && wi.mc >= MC_1_18 && g->bn.nptype >= 0 && lopt.activeDisp() == 0)
+    {
+        Range r = {scale, p.x, p.z, 1, 1, y, 1};
+        int value;
+        return viewerClimate(g, &value, r, g->bn.nptype) == 0 ? value : none;
+    }
+    return viewerBiomeAt(g, scale, p.x, y, p.z);
 }
 
 QString QWorld::getBiomeName(Pos p)
@@ -944,7 +952,7 @@ int QWorld::estimateSurface(Pos p)
     }
     else
     {
-        mapApproxHeight(&y, 0, &g, &sn, p.x>>2, p.z>>2, 1, 1);
+        viewerApproxHeight(&y, 0, &g, &sn, p.x>>2, p.z>>2, 1, 1);
     }
     return (int) floor(y);
 }

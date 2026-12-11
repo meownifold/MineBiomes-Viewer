@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using System.Diagnostics;
+using Cubiomes.Profile;
 
 namespace CubiomesViewer.WinUI;
 
@@ -140,10 +141,17 @@ public sealed partial class AnalysisDialog : ContentDialog
             var timer = Stopwatch.StartNew();
             while (tested < count && rows.Count < MaxResults && !token.IsCancellationRequested)
             {
-                long seed = start + tested++;
-                int found = NativeMap.BiomeAt(frame with { Seed = seed }, x, z);
-                if (canonicalIds.GetValueOrDefault(found, found) == id)
-                    rows.Add(new($"{seed}", seed, x, z, true));
+                // Bound cancellation latency even for expensive JSON overrides.
+                int size = Math.Min(count - tested, frame.Configured ? 32 : 512);
+                var seeds = new long[size];
+                for (int i = 0; i < size; ++i) seeds[i] = start + tested + i;
+                var found = ProfileGenerator.SeedBiomes(frame.Region, seeds, x, z);
+                for (int i = 0; i < size && rows.Count < MaxResults; ++i)
+                {
+                    ++tested;
+                    if (canonicalIds.GetValueOrDefault(found[i], found[i]) == id)
+                        rows.Add(new($"{seeds[i]}", seeds[i], x, z, true));
+                }
                 if (timer.ElapsedMilliseconds >= 250)
                 {
                     progress.Report(tested);

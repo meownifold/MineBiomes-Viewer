@@ -9,12 +9,30 @@ internal sealed record NativeMapRequest(string Generator, long Seed, int Dimensi
     IReadOnlyList<BiomeOverride>? BiomeOverrides = null, bool StructuresEnabled = true,
     IReadOnlyList<NoiseParameter>? NoiseParameters = null, ClimateBiomeTable? BiomeTable = null)
 {
-    internal ProfileRegion Region => new(Generator, Seed, Dimension, X, Z, Y, Scale, Width, Height, Large, BiomeOverrides, NoiseParameters, BiomeTable);
-    internal int Engine => ProfileGenerator.EngineId(Generator);
+    internal ClimateSampling Sampling { get; init; }
+    internal string? BiomeTableVersion { get; init; }
+    internal string? ExactRelease { get; init; }
+    internal static NativeMapRequest FromProfile(VersionProfile p, long seed, int dimension, int layer,
+        int x, int z, int y, int scale, int width, int height)
+    {
+        var region = ProfileRegion.FromProfile(p, seed, dimension, x, z, width, height, y, scale);
+        return new(region.Generator, seed, dimension, layer, x, z, y, scale, width, height, region.Large,
+            region.BiomeOverrides, p.EnableStructures, region.NoiseParameters, region.BiomeTable)
+        {
+            Sampling = region.Sampling, BiomeTableVersion = region.BiomeTableVersion, ExactRelease = region.ExactRelease
+        };
+    }
+    internal ProfileRegion Region => new(Generator, Seed, Dimension, X, Z, Y, Scale, Width, Height,
+        Large, BiomeOverrides, NoiseParameters, BiomeTable)
+        { Sampling = Sampling, BiomeTableVersion = BiomeTableVersion, ExactRelease = ExactRelease };
+    internal int Engine => Region.Engine;
     internal int LargeFlag => Large ? 1 : 0;
     internal bool HasRules => Dimension == 0 && BiomeOverrides is { Count: > 0 };
     internal bool HasNoise => Dimension == 0 && NoiseParameters is { Count: > 0 };
     internal bool HasTable => Dimension == 0 && BiomeTable != null;
+    internal bool HasSampling => Dimension == 0 && Sampling != ClimateSampling.Auto;
+    internal bool Configured => HasRules || HasNoise || HasTable || HasSampling ||
+        (Dimension == 0 && BiomeTableVersion != null);
 }
 
 internal sealed record MapStructure(string Name, int X, int Z);
@@ -24,6 +42,12 @@ internal static class NativeMap
 {
     private const string Dll = "CubiomesProfile";
     private const CallingConvention Abi = CallingConvention.Cdecl;
+    internal static bool CudaInstalled { get; } =
+        System.IO.File.Exists(System.IO.Path.Combine(AppContext.BaseDirectory, "MineBiomesCUDA.dll"));
+
+    [DllImport("MineBiomesCUDA", CallingConvention = Abi)]
+    private static extern int mb_cuda_biomes(int version, long seed, int large, int scale,
+        int x, int z, int y, int width, int height, [Out] int[] ids, int capacity);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Position { public int X, Z; }
@@ -47,10 +71,31 @@ internal static class NativeMap
         return checked(r.Width * r.Height);
     }
 
-    internal static byte[] Render(NativeMapRequest r)
+    private static int[]? TryGpu(NativeMapRequest r)
+    {
+        if (r.Layer != 0 || r.Dimension != 0 || r.Configured ||
+            r.Scale is not (1 or 4) || PixelCount(r) < 4096) return null;
+        var ids = new int[PixelCount(r)];
+        try
+        {
+            int status = mb_cuda_biomes(r.Engine, r.Seed, r.LargeFlag, r.Scale, Cell(r.X, r.Scale),
+                Cell(r.Z, r.Scale), r.Y, r.Width, r.Height, ids, ids.Length);
+            return status == 0 ? ids : null;
+        }
+        catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
+        {
+            return null;
+        }
+    }
+
+    internal static byte[] Render(NativeMapRequest r) => Render(r, false, out _);
+
+    internal static byte[] Render(NativeMapRequest r, bool preferGpu, out bool usedGpu)
     {
         var pixels = new byte[4 * PixelCount(r)];
-        if (r.HasNoise && r.Layer != 0)
+        var gpuIds = preferGpu ? TryGpu(r) : null;
+        usedGpu = gpuIds != null;
+        if ((r.HasNoise || r.HasSampling) && r.Layer != 0)
         {
             int[] values = ProfileGenerator.ClimateValues(r.Region, r.Layer);
             int min = cv_climate_extreme(r.Engine, r.Layer, 0), max = cv_climate_extreme(r.Engine, r.Layer, 1);
@@ -61,12 +106,12 @@ internal static class NativeMap
                 pixels[4 * i + 3] = 255;
             }
         }
-        else if (r.Layer == 0 && (r.HasRules || r.HasNoise || r.HasTable))
+        else if (r.Layer == 0 && (r.Configured || usedGpu))
         {
             int[] colors = Palette.Concat((r.BiomeOverrides ?? Array.Empty<BiomeOverride>()).Select(rule => rule.Rgb)).ToArray();
             if (r.HasTable)
                 foreach (var entry in r.BiomeTable!.Biomes) colors[entry.Key] = entry.Value.Rgb;
-            var ids = Biomes(r);
+            var ids = gpuIds ?? Biomes(r);
             for (int i = 0; i < ids.Length; i++)
             {
                 int color = colors[ids[i]];

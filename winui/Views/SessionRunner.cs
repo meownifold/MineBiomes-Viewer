@@ -31,7 +31,7 @@ internal static class SessionRunner
 
     internal static string? DiscoverEngine(string baseDirectory)
     {
-        string[] names = { "cubiomes-viewer.exe", "cubiomes-viewer-26.3.exe" };
+        string[] names = { "minebiomes-viewer.exe", "cubiomes-viewer.exe", "cubiomes-viewer-26.3.exe" };
         IEnumerable<string> Candidates(string directory) => names.Select(n => Path.Combine(directory, n));
         foreach (var candidate in Candidates(baseDirectory))
             if (File.Exists(candidate)) return candidate;

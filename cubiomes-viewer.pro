@@ -76,37 +76,21 @@ CONFIG(debug, debug|release): {
     CUTARGET = release
 }
 
-# Compile the active xpple/cubiomes fork directly. The fork no longer ships the
-# legacy makefile used by the original viewer and splits structure generation
-# across additional source files. Keeping the sources in this qmake target also
-# ensures that the Qt kit and cubiomes always use the same compiler.
-CUPATH              = $$PWD/cubiomes
-CUDA_BACKEND        = $$PWD/components/cubiomes-cuda/src
-!exists($$CUDA_BACKEND/viewercuda.h): error("Initialize the cubiomes-cuda submodule before building.")
-INCLUDEPATH         += $$CUPATH $$CUDA_BACKEND
+# Build the same pinned generator and CUDA sources as the standalone libraries.
+# STRUCT_CONFIG_OVERRIDE is provided by the Qt application.
+isEmpty(MINEBIOMES_ROOT): MINEBIOMES_ROOT = $$clean_path($$PWD/../MineBiomes)
+isEmpty(MINEBIOMES_CUDA_ROOT): MINEBIOMES_CUDA_ROOT = $$clean_path($$PWD/../MineBiomes-CUDA)
+CUPATH              = $$MINEBIOMES_ROOT/vendor/cubiomes
+CUDA_BACKEND        = $$MINEBIOMES_CUDA_ROOT/src
+!exists($$CUPATH/generator.c): error("Set MINEBIOMES_ROOT to your MineBiomes checkout.")
+!exists($$CUDA_BACKEND/viewercuda.h): error("Set MINEBIOMES_CUDA_ROOT to your MineBiomes-CUDA checkout.")
+INCLUDEPATH         += $$MINEBIOMES_ROOT $$MINEBIOMES_ROOT/vendor $$CUPATH $$CUDA_BACKEND
+include(minebiomes.pri)
 linux:!android: LIBS += -ldl
-SOURCES             += \
-    $$CUPATH/noise.c \
-    $$CUPATH/biomes.c \
-    $$CUPATH/layers.c \
-    $$CUPATH/biomenoise.c \
-    $$CUPATH/generator.c \
-    $$CUPATH/finders.c \
-    $$CUPATH/quadbase.c \
-    $$CUPATH/terrainnoise.c \
-    $$CUPATH/carver.c \
-    $$CUPATH/xradv.c \
-    $$CUPATH/features/abandoned_camp.c \
-    $$CUPATH/features/end_city.c \
-    $$CUPATH/features/fortress.c \
-    $$CUPATH/features/stronghold.c \
-    src/cubiomes_util.c
-
-!win32-msvc*: LIBS += -lm
 
 LUAPATH = $$PWD/lua/src
 
-TARGET = cubiomes-viewer
+TARGET = minebiomes-viewer
 
 SOURCES += \
         $$LUAPATH/lapi.c \
@@ -299,7 +283,7 @@ with_dbus: {
 # The CUDA driver is loaded by the viewer only on request. The optional
 # device-only build produces a separate PTX module beside the executable.
 CUDA_KERNEL = $$CUDA_BACKEND/viewer_scan.cu
-CUDA_HEADERS = $$CUDA_BACKEND/cuda_biomes.cuh $$CUDA_BACKEND/cuda_structures.cuh $$CUDA_BACKEND/cuda_voronoi.cuh $$CUDA_BACKEND/cuda_climate.cuh $$CUDA_BACKEND/cuda_overworld.cuh $$CUDA_BACKEND/cuda_checked.cuh
+CUDA_HEADERS = $$files($$CUDA_BACKEND/*.cuh) $$files($$CUDA_BACKEND/core/*.cuh) $$CUDA_BACKEND/points.h
 DISTFILES += $$CUDA_KERNEL $$CUDA_HEADERS
 with_cuda {
     isEmpty(NVCC): NVCC = nvcc

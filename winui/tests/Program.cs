@@ -3,20 +3,26 @@ using System.Runtime.InteropServices;
 using CubiomesViewer.WinUI;
 using Cubiomes.Profile;
 
-if (args.Length != 1) throw new ArgumentException("Pass the directory of a published Windows x64 viewer.");
+if (args.Length is < 1 or > 2 || args.Length == 2 && args[1] != "--gpu")
+    throw new ArgumentException("Pass the published Windows x64 directory and optionally --gpu.");
 var root = Path.GetFullPath(args[0]);
 var dll = Path.Combine(root, "CubiomesProfile.dll");
+var requireGpu = args.Length == 2;
+var gpuDll = Path.Combine(root, "MineBiomesCUDA.dll");
 foreach (var assembly in new[] { Assembly.GetExecutingAssembly(), typeof(ProfileGenerator).Assembly })
-    NativeLibrary.SetDllImportResolver(assembly, (name, _, _) =>
-        name == "CubiomesProfile" ? NativeLibrary.Load(dll) : IntPtr.Zero);
+    NativeLibrary.SetDllImportResolver(assembly, (name, _, _) => name switch
+    {
+        "CubiomesProfile" => NativeLibrary.Load(dll),
+        "MineBiomesCUDA" when requireGpu => NativeLibrary.Load(gpuDll),
+        _ => IntPtr.Zero
+    });
 var catalog = ProfileCatalog.Load(NativeMap.Versions, Path.Combine(root, "Profiles", "examples"));
 Check(catalog.Diagnostics.Count == 0, string.Join(Environment.NewLine, catalog.Diagnostics));
 
 NativeMapRequest Map(string id)
 {
     var p = catalog.Profiles.Single(v => v.Id == id);
-    return new(p.GeneratorVersion, -3829811542736183482, 0, 0, 68148, 80990, 77, 1,
-        76, 83, p.LargeBiomes, p.BiomeOverrides, p.EnableStructures, p.NoiseParameters, p.BiomeTable);
+    return NativeMapRequest.FromProfile(p, -3829811542736183482, 0, 0, 68148, 80990, 77, 1, 76, 83);
 }
 
 static void Check(bool ok, string what)
@@ -39,21 +45,63 @@ var fromTable = catalog.Profiles.Single(p => p.BiomeTable != null);
 var adapted = Map(fromTable.Id);
 Check(adapted.Generator == "26.2", "The table example must start with the older noise generator.");
 var newer = Map("26.3");
+var releaseProfile = Map("26.3-release-example");
+Check(releaseProfile.Sampling == ClimateSampling.Vanilla26_3 && releaseProfile.BiomeTableVersion == "26.3",
+    "Viewer must preserve both the configured sampler and classifier.");
+// The older external btree263 example uses Snapshot 1 with the 26.2 sampler.
+// Only the release profile should match the final 26.3 generator.
+Check(!NativeMap.Biomes(adapted with { Scale = 4 }).SequenceEqual(NativeMap.Biomes(newer with { Scale = 4 })),
+    "The snapshot and final tables lost their distinguishing fixture.");
 foreach (int scale in new[] { 1, 4, 16, 64, 256 })
 {
-    var a = adapted with { Scale = scale };
+    var a = releaseProfile with { Scale = scale };
     var b = newer with { Scale = scale };
     Check(NativeMap.Biomes(a).SequenceEqual(NativeMap.Biomes(b)), $"Imported biome IDs differ at scale {scale}.");
     Check(NativeMap.Render(a).SequenceEqual(NativeMap.Render(b)), $"Imported biome palette differs at scale {scale}.");
+    for (int layer = 1; layer <= 6; layer++)
+        Check(NativeMap.Render(a with { Layer = layer }).SequenceEqual(NativeMap.Render(b with { Layer = layer })),
+            $"Configured climate layer {layer} differs at scale {scale}.");
 }
+var exactProfiles = ReleaseCatalog.OverworldProfiles();
+Check(exactProfiles.Count == 85, "Missing official releases");
+foreach (var profile in exactProfiles)
+{
+    var request = NativeMapRequest.FromProfile(profile, 8675309, 0, 0, 1472, 352, 0, 1, 1, 1);
+    var expected = ProfileRegion.FromRelease(profile.ExactRelease!, request.Seed, 1472, 352, blockY: 0);
+    Check(request.Engine == expected.Engine && NativeMap.Biomes(request).Single() == ProfileGenerator.BiomeAt(expected, 1472, 352),
+        $"Exact release routing for {profile.Id}");
+    if (requireGpu && profile.SupportsClimate)
+    {
+        foreach (var (x, y, z, scale) in new[] { (1441, 0, 321, 1), (-29999900, -64, 29999000, 4) })
+        {
+            var map = request with { X = x, Y = y, Z = z, Scale = scale, Width = 73, Height = 65 };
+            var gpu = NativeMap.Render(map, true, out bool usedGpu);
+            Check(usedGpu && gpu.SequenceEqual(NativeMap.Render(map)), $"CUDA frame {profile.Id} scale {scale}");
+        }
+    }
+}
+var ice = Map("26.4") with { X = 1472, Y = 0, Z = 352, Seed = 8675309 };
+Check(NativeMap.Sample(ice, ice.X, ice.Z) == "ice_caves" && !ice.StructuresEnabled, "26.4 normal Overworld");
 Check(NativeMap.BiomeAt(adapted, 68148, 80990) == 188, "Failed to locate the 26.3 dappled forest.");
 Check(NativeMap.Sample(adapted, 68148, 80990).EndsWith("dappled_forest", StringComparison.Ordinal),
     "Point inspection did not resolve external biome metadata.");
 var rules = Map("climate-rules-example");
 var all = rules.BiomeOverrides![0] with { Bounds = Enumerable.Repeat(new[] { int.MinValue, int.MaxValue }, 6).SelectMany(v => v).ToArray() };
 var covered = adapted with { BiomeOverrides = new[] { all }, NoiseParameters = noise.NoiseParameters };
+foreach (var r in new[] { covered, adapted, releaseProfile, noise, ice with { Scale = 16 } })
+{
+    var cpuOnly = NativeMap.Render(r, true, out bool usedGpu);
+    Check(!usedGpu && cpuOnly.SequenceEqual(NativeMap.Render(r)), "Invalid acceleration of custom/preview query");
+}
+foreach (var r in new[] { covered, adapted, releaseProfile, noise, ice, newer, original })
+{
+    long[] seeds = [0, -1, 8675309, long.MinValue, long.MaxValue];
+    var batch = ProfileGenerator.SeedBiomes(r.Region, seeds, r.X, r.Z);
+    Check(batch.SequenceEqual(seeds.Select(s => NativeMap.BiomeAt(r with { Seed = s }, r.X, r.Z))),
+        "Search results disagree with map inspection");
+}
 Check(NativeMap.Biomes(covered).All(id => id == 256), "Combined profile did not honor the climate override.");
 var pixels = NativeMap.Render(covered);
 Check(pixels[0] == (byte)all.Rgb && pixels[1] == (byte)(all.Rgb >> 8) &&
     pixels[2] == (byte)(all.Rgb >> 16) && pixels[3] == 255, "Unexpected rule color in BGRA.");
-Console.WriteLine($"PASS: {NativeMap.Versions.Count} engines; JSON aliases, noise, biome rules, external 26.3 table, colors and point inspection.");
+Console.WriteLine($"PASS: {NativeMap.Versions.Count} engines, {exactProfiles.Count} releases, CUDA required={requireGpu}, JSON rules, palettes, search and point inspection.");

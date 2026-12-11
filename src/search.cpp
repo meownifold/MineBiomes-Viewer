@@ -1,7 +1,9 @@
 #define _USE_MATH_DEFINES
 #include <cmath>
+#include "biomeengine.h"
 #include "search.h"
 #include "viewercuda.h"
+#include "biome_filter.h"
 
 #include "config.h"
 #include "scripts.h"
@@ -321,7 +323,8 @@ void SearchThreadEnv::setSeed(uint64_t seed)
 void SearchThreadEnv::init4Dim(int dim)
 {
     uint64_t mask = (dim == DIM_OVERWORLD ? ~0ULL : MASK48);
-    if (dim != g.dim || (seed & mask) != (g.seed & mask))
+    if (dim != g.dim || (seed & mask) != (g.seed & mask) ||
+        (dim == DIM_OVERWORLD && g.mc >= MC_1_18 && g.bn.nptype >= 0))
     {
         applySeed(&g, dim, seed);
         this->surfdim = DIM_UNDEF;
@@ -814,7 +817,7 @@ static bool isVariantOk(const Condition *c, SearchThreadEnv *e, int stype, int v
     {
         if (e->mc <= MC_1_15) return true;
         e->init4Dim(stype == Ruined_Portal ? DIM_OVERWORLD : DIM_NETHER);
-        varbiome = getBiomeAt(&e->g, 4, (pos->x >> 2) + 2, 0, (pos->z >> 2) + 2);
+        varbiome = viewerBiomeAt(&e->g, 4, (pos->x >> 2) + 2, 0, (pos->z >> 2) + 2);
         getVariant(&sv, stype, e->mc, e->seed, pos->x, pos->z, varbiome);
         if (!(c->varflags & Condition::VAR_WITH_START)) return true;
     }
@@ -1003,7 +1006,7 @@ static int f_biome_sampler(Generator *g, int scale, int x, int y, int z, void *d
             return -1;
     }
 
-    int id = getBiomeAt(g, scale, x, y, z);
+    int id = viewerBiomeAt(g, scale, x, y, z);
     uint64_t incl = 0, excl = 0;
     if (id < 128) {
         incl = info->cond->biomeToFind & (1ULL << id);
@@ -1947,12 +1950,17 @@ L_qm_any:
             int h = rz2 - rz1 + 1;
             int y = (s == 0 ? cond->y : cond->y >> 2);
             Range r = {1<<s, rx1, rz1, w, h, y, 1};
-            if (viewerCudaEnabled() && finfo.dim == DIM_OVERWORLD && env->g.mc >= MC_1_18 &&
-                (s == 0 || s == 2) && int64_t(w)*h >= 4096 && !(cond->bf.flags & BF_APPROX)) {
+            if (finfo.dim == DIM_OVERWORLD && env->g.mc >= MC_1_18 &&
+                (s == 0 || s == 2) && !(cond->bf.flags & BF_APPROX)) {
                 env->init4Dim(DIM_OVERWORLD);
                 bool matches;
-                if (cudaCheckBiomeFilter(env->g,r,cond->bf,env->stop,matches))
+                if (viewerCudaEnabled() && int64_t(w)*h >= 4096 &&
+                    cudaCheckBiomeFilter(env->g, r, cond->bf, env->stop, matches))
                     return matches ? COND_OK : COND_FAILED;
+                bool ok = checkBiomeTiles(r, cond->bf, env->stop, matches, [&](Range tile, int *ids) {
+                    return viewerGenerate(&env->g, ids, tile) == 0;
+                });
+                return ok && matches ? COND_OK : COND_FAILED;
             }
             valid = checkForBiomes(&env->g, NULL, r, finfo.dim, env->seed,
                 &cond->bf, (volatile char*)env->stop) > 0;
@@ -2163,7 +2171,7 @@ L_qm_any:
             int ymin = cond->limok[NP_DEPTH][0];
             int ymax = cond->limok[NP_DEPTH][1];
             float y;
-            mapApproxHeight(&y, nullptr, &env->g, &env->sn, rx1, rz1, 1, 1);
+            viewerApproxHeight(&y, nullptr, &env->g, &env->sn, rx1, rz1, 1, 1);
             if (cond->flags & Condition::FLG_IN_RANGE)
                 valid = y >= ymin && y <= ymax;
             else

@@ -1,4 +1,5 @@
 #include "tabbiomes.h"
+#include "biomeengine.h"
 #include "ui_tabbiomes.h"
 
 #include "cuda_biomes.h"
@@ -39,6 +40,7 @@ void AnalysisBiomes::runStatistics(Generator *g)
     int w = dat.x2 - dat.x1 + 1;
     int h = dat.z2 - dat.z1 + 1;
     uint64_t n = w * (uint64_t)h;
+    int cellY = viewerCellY(wi.y, dat.scale);
 
     for (int d = 0; d < 3; d++)
     {
@@ -55,10 +57,10 @@ void AnalysisBiomes::runStatistics(Generator *g)
                 {
                     int w = dat.x2-x+1 < step ? dat.x2-x+1 : step;
                     int h = dat.z2-z+1 < step ? dat.z2-z+1 : step;
-                    Range r = {dat.scale, x, z, w, h, wi.y, 1};
+                    Range r = {dat.scale, x, z, w, h, cellY, 1};
                     int *ids = allocCache(g, r);
                     if (!cudaEndBiomeTile(*g, r, ids) && !cudaOverworldBiomeTile(*g, r, ids))
-                        genBiomes(g, ids, r);
+                        viewerGenerate(g, ids, r);
                     for (int i = 0; i < w*h; i++)
                         idcnt[ ids[i] & 0xff ]++;
                     free(ids);
@@ -106,7 +108,7 @@ void AnalysisBiomes::runStatistics(Generator *g)
                 uint64_t idx = order[i];
                 int x = (int) (idx % w);
                 int z = (int) (idx / w);
-                int id = getBiomeAt(g, dat.scale, dat.x1+x, wi.y, dat.z1+z);
+                int id = viewerBiomeAt(g, dat.scale, dat.x1+x, cellY, dat.z1+z);
                 idcnt[ id & 0xff ]++;
             }
         }

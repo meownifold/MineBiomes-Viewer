@@ -4,7 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:CubiomesViewer.WinUI"
     xmlns:profiles="using:Cubiomes.Profile"
-    Title="Cubiomes Viewer · 种子地图">
+    Title="MineBiomes Viewer · 种子地图">
     <Grid x:Name="Layout" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
           Loaded="WindowLoaded" SizeChanged="LayoutSizeChanged">
         <Grid.Resources>
@@ -64,6 +64,8 @@
                                   HorizontalAlignment="Stretch" SelectionChanged="DimensionChanged" />
                         <ComboBox x:Name="LayerBox" Header="图层" ItemTemplate="{StaticResource MapItem}"
                                   HorizontalAlignment="Stretch" SelectionChanged="LayerChanged" />
+                        <CheckBox x:Name="GpuBox" Content="使用 CUDA 加速地图" Visibility="Collapsed"
+                                  Click="GpuChanged" ToolTipService.ToolTip="仅加速受支持的主世界群系图。自定义规则、噪声图层和不支持的比例会自动使用 CPU。" />
                         <ComboBox x:Name="StructureBox" Header="显示结构" ItemTemplate="{StaticResource MapItem}"
                                   HorizontalAlignment="Stretch" SelectionChanged="StructureChanged" />
                         <TextBlock Text="定位" Style="{StaticResource SubtitleTextBlockStyle}" Margin="0,8,0,0" />

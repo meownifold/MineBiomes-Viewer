@@ -79,6 +79,7 @@ public sealed partial class MainWindow : Window
     {
         if (_loaded) return;
         _loaded = true;
+        GpuBox.Visibility = NativeMap.CudaInstalled ? Visibility.Visible : Visibility.Collapsed;
         try
         {
             if (File.Exists(SelectionFile))
@@ -157,9 +158,10 @@ public sealed partial class MainWindow : Window
                 return;
             }
             _selection = source;
-            ProfileBox.ItemsSource = catalog.Profiles;
-            ProfileBox.SelectedItem = catalog.Profiles.FirstOrDefault(p => p.Id == preferredId)
-                ?? catalog.Profiles.FirstOrDefault();
+            var choices = catalog.Profiles.Concat(ReleaseCatalog.OverworldProfiles()).ToList();
+            ProfileBox.ItemsSource = choices;
+            ProfileBox.SelectedItem = choices.FirstOrDefault(p => p.Id == preferredId)
+                ?? choices.FirstOrDefault();
             if (catalog.Diagnostics.Count > 0)
                 ShowMessage("部分版本配置未能加载", string.Join(Environment.NewLine, catalog.Diagnostics), InfoBarSeverity.Warning);
             else
@@ -196,7 +198,9 @@ public sealed partial class MainWindow : Window
             _height = profile.DefaultY;
             _scale = profile.DefaultScale;
             YInput.Text = Format(_height);
-            ProfileDetails.Text = profile.IsCustom
+            ProfileDetails.Text = profile.ExactRelease != null
+                ? $"正式版 {profile.ExactRelease} · 仅普通主世界"
+                : profile.IsCustom
                 ? $"自定义配置 · 生成器 {profile.GeneratorVersion}"
                 : $"内置生成器 {profile.GeneratorVersion}";
             ToolTipService.SetToolTip(ProfileDetails, _selection.Path ?? DefaultProfileDirectory);
@@ -344,14 +348,17 @@ public sealed partial class MainWindow : Window
         int maxEdge = (WorldLimit + 1) / _scale;
         x = Math.Clamp(x, minCell * _scale, (maxEdge - width) * _scale);
         z = Math.Clamp(z, minCell * _scale, (maxEdge - height) * _scale);
-        return new NativeMapRequest(p.GeneratorVersion, _seed, dim.Id, layer.Id, x, z, _height,
-            _scale, width, height, p.LargeBiomes, p.BiomeOverrides, p.EnableStructures, p.NoiseParameters, p.BiomeTable);
+        return NativeMapRequest.FromProfile(p, _seed, dim.Id, layer.Id, x, z, _height, _scale, width, height);
     }
+
+    private void GpuChanged(object sender, RoutedEventArgs e) => ScheduleRender();
 
     private async void ScheduleRender()
     {
         if (!_loaded || _changingLists || _closed || CurrentRequest() is not { } request) return;
         var profile = (VersionProfile)ProfileBox.SelectedItem;
+        bool requestGpu = GpuBox.IsChecked == true;
+        bool usedGpu = false;
         var layer = (MapChoice)LayerBox.SelectedItem;
         var dimension = (MapChoice)DimensionBox.SelectedItem;
         var structure = (MapChoice?)StructureBox.SelectedItem;
@@ -373,7 +380,7 @@ public sealed partial class MainWindow : Window
             string? structureError = null;
             try
             {
-                pixels = await Task.Run(() => NativeMap.Render(request), token);
+                pixels = await Task.Run(() => NativeMap.Render(request, requestGpu, out usedGpu), token);
                 token.ThrowIfCancellationRequested();
                 if (structure is { Id: >= 0 })
                 {
@@ -395,7 +402,9 @@ public sealed partial class MainWindow : Window
             DrawMarkers(request);
             AnalysisButton.IsEnabled = ExportButton.IsEnabled = true;
             string count = structure is { Id: >= 0 } && structureError == null ? $"  ·  {structure.Name} {markers.Count} 处" : "";
-            MapStatus.Text = $"{profile.DisplayName}  ·  {dimension.Name} / {layer.Name}  ·  Y {request.Y}  ·  {request.Scale} 方块/采样{count}";
+            string backend = usedGpu ? "CUDA" : "CPU";
+            string detail = request.Scale > 4 ? "预览" : "采样";
+            MapStatus.Text = $"{backend}  ·  {profile.DisplayName}  ·  {dimension.Name} / {layer.Name}  ·  Y {request.Y}  ·  {request.Scale} 方块/{detail}{count}";
             if (structureError != null) ShowMessage("结构查询失败", structureError, InfoBarSeverity.Warning);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }

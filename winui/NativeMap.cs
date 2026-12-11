@@ -9,6 +9,18 @@ internal sealed record NativeMapRequest(string Generator, long Seed, int Dimensi
     IReadOnlyList<BiomeOverride>? BiomeOverrides = null, bool StructuresEnabled = true,
     IReadOnlyList<NoiseParameter>? NoiseParameters = null, ClimateBiomeTable? BiomeTable = null)
 {
+    internal const int WorldLimit = 30_000_000;
+    internal int FocusX { get; init; } = X + Width / 2 * Scale;
+    internal int FocusZ { get; init; } = Z + Height / 2 * Scale;
+
+    internal static int ViewOrigin(int center, int size, int scale)
+    {
+        // Pick the central cell before subtracting half the width. Odd-sized
+        // windows otherwise drift one cell to the west or north at x/z = 0.
+        int cell = (int)Math.Floor((double)center / scale) - size / 2;
+        return Math.Clamp(cell, -(WorldLimit / scale), (WorldLimit + 1) / scale - size) * scale;
+    }
+
     internal ClimateSampling Sampling { get; init; }
     internal string? BiomeTableVersion { get; init; }
     internal string? ExactRelease { get; init; }
@@ -48,6 +60,36 @@ internal static class NativeMap
     [DllImport("MineBiomesCUDA", CallingConvention = Abi)]
     private static extern int mb_cuda_biomes(int version, long seed, int large, int scale,
         int x, int z, int y, int width, int height, [Out] int[] ids, int capacity);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CudaPoint { public int X, Y, Z; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CudaSample
+    {
+        public int Temperature, Humidity, Continentalness, Erosion, Depth, Weirdness, Biome;
+    }
+
+    [DllImport("MineBiomesCUDA", CallingConvention = Abi)]
+    private static extern int mb_cuda_seed_samples(int version, int large, int scale, CudaPoint point,
+        [In] long[] seeds, int count, [Out] CudaSample[] samples, int capacity);
+
+    internal static int[]? TryGpuSeeds(NativeMapRequest r, long[] seeds, int x, int y, int z)
+    {
+        if (r.Dimension != 0 || r.Configured || seeds.Length == 0) return null;
+        var point = new CudaPoint { X = x, Y = y, Z = z };
+        var output = new CudaSample[seeds.Length];
+        try
+        {
+            int status = mb_cuda_seed_samples(r.Engine, r.LargeFlag, 1, point,
+                seeds, seeds.Length, output, output.Length);
+            return status == 0 ? Array.ConvertAll(output, sample => sample.Biome) : null;
+        }
+        catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
+        {
+            return null;
+        }
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Position { public int X, Z; }

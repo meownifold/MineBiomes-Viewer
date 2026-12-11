@@ -1,7 +1,5 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using System.Diagnostics;
-using Cubiomes.Profile;
 
 namespace CubiomesViewer.WinUI;
 
@@ -11,7 +9,7 @@ public sealed partial class AnalysisDialog : ContentDialog
     {
         public override string ToString() => Name;
     }
-    internal sealed record Result(string Text, long Seed, int X, int Z, bool CanNavigate)
+    internal sealed record Result(string Text, long Seed, int X, int Z, bool CanNavigate, int? Y = null)
     {
         public override string ToString() => Text;
     }
@@ -27,13 +25,16 @@ public sealed partial class AnalysisDialog : ContentDialog
     internal Result? Selection => Results.SelectedIndex >= 0 && Results.SelectedIndex < resultRows.Count
         ? resultRows[Results.SelectedIndex] : null;
 
-    internal AnalysisDialog(NativeMapRequest frame, string version)
+    internal AnalysisDialog(NativeMapRequest frame, string version, nint owner, bool preferGpu)
     {
         this.frame = frame;
+        this.owner = owner;
+        this.preferGpu = preferGpu;
         InitializeComponent();
         MapSummary.Text = $"{version}  ·  种子 {frame.Seed}  ·  Y {frame.Y}  ·  {frame.Scale} 方块/采样";
-        SearchX.Text = (frame.X + frame.Width / 2 * frame.Scale).ToString();
-        SearchZ.Text = (frame.Z + frame.Height / 2 * frame.Scale).ToString();
+        SearchX.Text = frame.FocusX.ToString();
+        SearchY.Text = frame.Y.ToString();
+        SearchZ.Text = frame.FocusZ.ToString();
         FirstSeed.Text = frame.Seed.ToString();
         var customCount = frame.HasRules ? frame.BiomeOverrides!.Count : 0;
         var names = Enumerable.Range(0, 256 + customCount)
@@ -50,7 +51,11 @@ public sealed partial class AnalysisDialog : ContentDialog
         if (Structure.Items.Count != 0) Structure.SelectedIndex = 0;
     }
 
-    private async void StartAnalysis(object sender, RoutedEventArgs e) => await Calculate();
+    private async void StartAnalysis(object sender, RoutedEventArgs e)
+    {
+        Form.Width = Math.Clamp(XamlRoot.Size.Width - 100, 300, 480);
+        await Calculate();
+    }
     private async void RunClick(object sender, RoutedEventArgs e) => await Calculate();
     private void CancelClick(object sender, RoutedEventArgs e) => work?.Cancel();
     private void StopWork(ContentDialog sender, ContentDialogClosedEventArgs args) { closed = true; work?.Cancel(); }
@@ -65,8 +70,7 @@ public sealed partial class AnalysisDialog : ContentDialog
         Structure.Visibility = mode == 3 ? Visibility.Visible : Visibility.Collapsed;
         Status.Text = mode == 3 && !frame.StructuresEnabled ? "此版本配置未启用结构定位。" : "";
         RunButton.IsEnabled = mode != 3 || Structure.SelectedItem != null;
-        Results.ItemsSource = null;
-        IsPrimaryButtonEnabled = false;
+        ClearResults();
     }
 
     private async Task Calculate()
@@ -75,35 +79,42 @@ public sealed partial class AnalysisDialog : ContentDialog
         int mode = Mode.SelectedIndex;
         int id = Biome.SelectedIndex >= 0 ? biomeChoices[Biome.SelectedIndex].Id : -1;
         int type = Structure.SelectedIndex >= 0 ? structureChoices[Structure.SelectedIndex].Id : -1;
-        int x = 0, z = 0, count = 0;
-        long start = 0;
-        if (mode == 2 && (!int.TryParse(SearchX.Text, out x) || !int.TryParse(SearchZ.Text, out z) ||
-            Math.Abs((long)x) > 30_000_000 || Math.Abs((long)z) > 30_000_000 ||
-            !long.TryParse(FirstSeed.Text, out start) || !int.TryParse(SeedCount.Text, out count) ||
-            count < 1 || count > 1_000_000 || start > long.MaxValue - (count - 1L)))
+        long[]? seeds = null;
+        BiomeCondition[]? rules = null;
+        if (mode == 2)
         {
-            Status.Text = "请输入有效的世界坐标和 64 位种子。每次可检查 1 至 1,000,000 个连续种子。";
-            return;
+            try
+            {
+                rules = pinned.Append(ReadCondition()).ToArray();
+                seeds = ReadSeeds();
+            }
+            catch (ArgumentException ex) { Status.Text = ex.Message; return; }
         }
         using var cts = new CancellationTokenSource();
         work = cts;
         SetInputsEnabled(false);
         CancelButton.Visibility = Working.Visibility = Visibility.Visible;
         Status.Text = "正在计算…";
-        Results.ItemsSource = null;
-        var progress = new Progress<int>(tested =>
-        {
-            if (!closed && ReferenceEquals(work, cts))
-                Status.Text = $"已检查 {tested:N0} / {count:N0} 个种子…";
-        });
+        ClearResults();
+        Working.IsIndeterminate = mode != 2;
+        Working.Value = 0;
+        Working.Maximum = seeds?.Length ?? 1;
         try
         {
-            var output = await Task.Run(() => Compute(mode, id, type, x, z, start, count, cts.Token, progress), cts.Token);
-            if (closed) return;
-            if (mode != 2) cts.Token.ThrowIfCancellationRequested();
-            resultRows = output.Rows;
+            if (seeds != null && rules != null)
+            {
+                await SearchAsync(seeds, rules, cts.Token);
+                if (closed) return;
+            }
+            else
+            {
+                var output = await Task.Run(() => Compute(mode, id, type, cts.Token), cts.Token);
+                if (closed) return;
+                cts.Token.ThrowIfCancellationRequested();
+                resultRows = output.Rows;
+                Status.Text = output.Summary;
+            }
             Results.ItemsSource = resultRows.Select(row => row.Text).ToArray();
-            Status.Text = output.Summary;
         }
         catch (OperationCanceledException) { if (!closed) Status.Text = "已停止。"; }
         catch (Exception ex) { if (!closed) Status.Text = ex.Message; }
@@ -121,11 +132,11 @@ public sealed partial class AnalysisDialog : ContentDialog
     private void SetInputsEnabled(bool enabled)
     {
         Mode.IsEnabled = RunButton.IsEnabled = Biome.IsEnabled = Structure.IsEnabled = enabled;
-        SearchX.IsEnabled = SearchZ.IsEnabled = FirstSeed.IsEnabled = SeedCount.IsEnabled = enabled;
+        SeedOptions.IsEnabled = enabled;
     }
 
-    private (List<Result> Rows, string Summary) Compute(int mode, int id, int type, int x, int z,
-        long start, int count, CancellationToken token, IProgress<int> progress)
+    private (List<Result> Rows, string Summary) Compute(int mode, int id, int type,
+        CancellationToken token)
     {
         var rows = new List<Result>();
         if (mode == 3)
@@ -134,32 +145,6 @@ public sealed partial class AnalysisDialog : ContentDialog
             foreach (var s in structures)
                 rows.Add(new($"{s.Name}  ·  X {s.X}, Z {s.Z}", frame.Seed, s.X, s.Z, true));
             return (rows, $"找到 {rows.Count:N0} 处结构。");
-        }
-        if (mode == 2)
-        {
-            int tested = 0;
-            var timer = Stopwatch.StartNew();
-            while (tested < count && rows.Count < MaxResults && !token.IsCancellationRequested)
-            {
-                // Bound cancellation latency even for expensive JSON overrides.
-                int size = Math.Min(count - tested, frame.Configured ? 32 : 512);
-                var seeds = new long[size];
-                for (int i = 0; i < size; ++i) seeds[i] = start + tested + i;
-                var found = ProfileGenerator.SeedBiomes(frame.Region, seeds, x, z);
-                for (int i = 0; i < size && rows.Count < MaxResults; ++i)
-                {
-                    ++tested;
-                    if (canonicalIds.GetValueOrDefault(found[i], found[i]) == id)
-                        rows.Add(new($"{seeds[i]}", seeds[i], x, z, true));
-                }
-                if (timer.ElapsedMilliseconds >= 250)
-                {
-                    progress.Report(tested);
-                    timer.Restart();
-                }
-            }
-            string stopped = token.IsCancellationRequested ? "已停止。" : "";
-            return (rows, $"{stopped}已检查 {tested:N0} 个种子，找到 {rows.Count:N0} 个匹配。每次最多返回 {MaxResults} 个。");
         }
         biomeMap ??= NativeMap.Biomes(frame);
         token.ThrowIfCancellationRequested();

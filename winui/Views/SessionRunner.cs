@@ -33,7 +33,7 @@ internal static class SessionRunner
     {
         string[] names = { "minebiomes-viewer.exe", "cubiomes-viewer.exe", "cubiomes-viewer-26.3.exe" };
         IEnumerable<string> Candidates(string directory) => names.Select(n => Path.Combine(directory, n));
-        foreach (var candidate in Candidates(baseDirectory))
+        foreach (var candidate in Candidates(baseDirectory).Concat(Candidates(Path.Combine(baseDirectory, "Qt"))))
             if (File.Exists(candidate)) return candidate;
         for (var dir = new DirectoryInfo(baseDirectory); dir != null; dir = dir.Parent)
         {

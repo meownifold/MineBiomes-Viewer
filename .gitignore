@@ -1,4 +1,5 @@
 cubiomes-viewer.pro.user
 build
+__pycache__/
 src/libwinsane/*.o
 **/.directory

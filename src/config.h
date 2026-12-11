@@ -11,6 +11,7 @@
 #include <vector>
 
 
+// Keep the existing QSettings namespace and session paths across the rename.
 #define APP_STRING "cubiomes-viewer"
 
 #define PRECOMPUTE48_BUFSIZ ((int64_t)1 << 30)

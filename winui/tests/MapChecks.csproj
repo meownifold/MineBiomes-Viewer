@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\NativeMap.cs" />
+    <Compile Include="..\SeedSearch.cs" />
     <ProjectReference Include="..\..\..\MineBiomes\managed\Cubiomes.Profile.csproj" />
   </ItemGroup>
 </Project>

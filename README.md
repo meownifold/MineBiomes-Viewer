@@ -1,62 +1,33 @@
-# Cubiomes Viewer
+# MineBiomes Viewer
 
-Cubiomes Viewer provides a graphical interface for the efficient and flexible
-seed-finding utilities provided by the [cubiomes submodule](cubiomes)
-and a map viewer for the Minecraft biomes and structure generation.
+A Minecraft Java Edition biome map and seed search tool with two desktop
+interfaces. Both use MineBiomes for generation, sampling and classification.
+CUDA is optional.
 
-The tool is designed for high performance and supports Minecraft Java Edition
-main releases up to 26.3. I didn't yet add support for every sub-version of 1.21, so if you need support for a sub-version, please FIRST check if the world generation changed between the two versions next to the one you want me to add. If you checked and something related to world generation did change, please open an issue.
+| Interface | Features | Supported data |
+| --- | --- | --- |
+| [WinUI 3](winui/README.md) | Maps, coordinate grid, six climate channels, JSON presets, statistics, multi-point seed search, list import and CSV export | 85 exact Overworld releases through 26.4 plus engine aliases |
+| Qt | Structures, relative conditions, saved searches, Lua, 48-bit generators and spawn scans | Qt version selector through 26.3, including Nether and End where supported |
 
+Open `MineBiomesViewer.exe` for WinUI or `Qt/minebiomes-viewer.exe` for Qt.
+WinUI can open the Qt condition editor or run a session using the bundled CLI.
+Select CUDA explicitly. Unsupported requests use the CPU. The 26.4 profile
+currently covers Overworld biomes and climate. Existing Qt preferences
+retain their original settings key.
 
-## Download
+## Build and verify
 
-Precompiled binaries can be found in the [releases section](https://github.com/linussztuka2011/cubiomes-viewer/releases)
-on GitHub. This includes single file executables, which are statically
-linked against [Qt](https://www.qt.io).
+Use sibling source directories named `MineBiomes`, `MineBiomes-CUDA` and
+`MineBiomes-Viewer`. See the [build guide](buildguide.md) for prerequisites,
+tests and CLI switches. With the Qt MinGW kit on PATH, run
 
-(Not updated, not forked) A Flatpak for the tool is available on
-[Flathub](https://flathub.org/apps/details/com.github.cubitect.cubiomes-viewer).
+```powershell
+python tools/build_windows.py --cuda --sm 86 --test --zip
+```
 
-(Not updated, not forked) For Arch Linux users, the tool may be found in the
-[AUR](https://aur.archlinux.org/packages/cubiomes-viewer) thanks to
-[JakobDev](https://github.com/JakobDev).
+Omit both CUDA options for a CPU-only Windows x64 distribution.
 
-Non-PC platforms, such as macOS, are not formally supported, but you can check
-[here](https://github.com/Cubitect/cubiomes-viewer/issues/107) for more
-information on this issue.
-
-
-## Build from source
-
-Build instructions can be found in the [buildguide](buildguide.md).
-
-| Project | Role |
-| --- | --- |
-| Cubiomes Viewer (this repository) | Qt and WinUI 3 applications, map interaction, search conditions and the spawn-biome CLI |
-| [cubiomes-p](https://github.com/meownifold/cubiomes-p) | Standalone CPU version profiles, JSON examples and profile-aware biome queries |
-| [cubiomes-cuda](https://github.com/meownifold/cubiomes-cuda) | Standalone GPU batch queries for supported biome and structure scans |
-
-Clone with `--recurse-submodules` to get the revisions used by the applications.
-After updating an existing checkout, run `git submodule sync --recursive` and
-`git submodule update --init --recursive`. WinUI profile queries use the CPU
-generator. The Qt CUDA path supports the built-in generator configurations
-described in the CUDA guide.
-
-This checkout also supports optional NVIDIA CUDA acceleration for map scans
-and seed lists. For example, `cubiomes-viewer --scan-spawn-biomes --seed 3 --cuda-queued`
-checks a 3072-block square around spawn on Java 26.3. The
-[CUDA guide](buildguide.md#overworld-precision) covers all four precision modes,
-surface height and scanning a file of seeds.
-
-### Windows · WinUI 3
-
-The [CPU-based WinUI 3 desktop viewer](winui/README.md) uses the cubiomes sources from
-this checkout. It can load version profiles at runtime, including custom
-noise parameters and climate-to-biome mappings. See the
-[JSON profile reference](https://github.com/meownifold/cubiomes-p/blob/main/PROFILES.md) for examples.
-
-
-## Basic feature overview
+## Qt features
 
 The tool features a map viewer that outlines the biomes of the Overworld,
 Nether and End dimensions, with a wide zoom range and with toggles for each
@@ -66,7 +37,7 @@ examination.
 
 The integrated seed finder is highly customizable, utilizing a hierarchical
 condition system that allows the user to look for features that are relative to
-one another. Conditions can be based on a varity of criteria, including
+one another. Conditions can be based on a variety of criteria, including
 structure placement, world spawn point and requirements for the biomes of an
 area. The search supports Quad-Hut and Quad-Monument seed generators, which can
 quickly look for seeds that include extremely rare structure constellations.
@@ -123,11 +94,12 @@ depends on the presence of a grass block, that cubiomes cannot test for.
 
 ## Legal information
 
+Based on [Cubiomes Viewer](https://github.com/Cubitect/cubiomes-viewer) and the 26.x fork maintained by [linussztuka2011](https://github.com/linussztuka2011/cubiomes-viewer).
 The main code is under the GPLv3, see [LICENSE](LICENSE), while other
 components are released under their respective author licenses:
 
 - Biome and structure generation from cubiomes, licensed under MIT.
-- The exported CPU profile biome table retains the [cubiomes MIT notice](https://github.com/meownifold/cubiomes-p/blob/main/examples/tables/LICENSE).
+- The exported CPU profile biome table retains the [cubiomes MIT notice](https://github.com/meownifold/MineBiomes/blob/main/examples/tables/LICENSE).
 - Cross platform [Qt](https://www.qt.io/licensing) GUI toolkit, available under (L)GPLv3.
 - Dark Qt theme derived from [QDarkStyleSheet](https://github.com/ColinDuquesnoy/QDarkStyleSheet), licensed under MIT.
 - Biome colors and icons are inspired by [Amidst](https://github.com/toolbox4minecraft/amidst), licensed under GPLv3.

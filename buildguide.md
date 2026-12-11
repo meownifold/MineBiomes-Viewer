@@ -1,105 +1,67 @@
-# Cubiomes Viewer Build Instructions
+# Building MineBiomes Viewer
 
-Cubiomes Viewer is a Qt5 application and requires:
-* Qt5.9 or newer
-* GNU C++ compiler (GCC or Clang).
+Use the same three revisions throughout a build. Extract the source archive
+or place the three checkouts under one parent directory.
 
-The cubiomes generator and the standalone profile and CUDA components are pinned
-as submodules. The Qt build compiles the CUDA host sources against the same
-cubiomes objects as the viewer, including its structure configuration callbacks.
-
-
-## The Compiler
-
-You should have either GCC or Clang installed.
-
-Windows users can use MinGW, which can be installed together with Qt, using the Qt Installer.
-
-
-## Get Qt5
-
-Depending on your operating system you may have several options for installing Qt5,
-but [Using the Qt Installer](buildguide.md#using-the-qt-installer) should be the most general method.
-Many Linux distros already provide Qt in their repositories and you can also
-[Get Qt With Your Package Manager](buildguide.md#get-qt-with-your-package-manager) instead if you wish.
-
-For a static build you will have to [Compile Qt from Source](buildguide.md#compile-qt-from-source).
-
-
-### Using the Qt Installer
-
-You can use the [Qt Online Installer](https://www.qt.io/download-qt-installer) if you have a Qt account or don't mind creating one.
-It is also possible to use the [Qt Offline Installer](https://www.qt.io/offline-installers) without an account,
-but you have to disconnect from the internet when you launch the installer, otherwise it will require a Qt account again, which is a little irritating.
-
-Choose an installation path without spaces.
-
-The only required component is the Qt5 base install for your compiler.
-(Make sure to select a compiler which supports GNU extensions, such as MinGW.)
-
-I would also recommend installing QtCreator, as well as MinGW on Windows from the Developer Tools.
-
-
-### Get Qt With Your Package Manager
-
-##### Debian
-```
-$ sudo apt install build-essential qt5-default
-```
-##### Fedora
-```
-$ sudo dnf install qt5-qtbase-devel qt5-linguist
-```
-##### macOS
-```
-$ xcode-select --install
-$ brew install qt@5
-$ brew link qt@5
+```text
+parent/
+  MineBiomes/
+    core/
+    vendor/cubiomes/
+    version/
+  MineBiomes-CUDA/
+    src/
+  MineBiomes-Viewer/
+    cubiomes-viewer.pro
+    winui/
 ```
 
-### Compile Qt from Source
+## Qt
 
-You can get the Qt sources from the [Qt download archive](https://download.qt.io/archive/qt).
-For cubiomes-viewer it is sufficient to get the qtbase submodule.
+Use Python 3.10+, Qt with Widgets, qmake and a C++17 GCC or Clang toolchain.
+The tested Windows kit was Qt 6.11.2 with MinGW 13.1. The historic project
+filename is retained for existing builds. From the viewer directory run
 
-Check the system requirements on the [Qt Wiki](https://wiki.qt.io/Building_Qt_5_from_Git),
-which will depend on the platform and Qt version.
-
-A possible configuration for a static build may be:
-```
-$ mkdir qt5; cd qt5
-$ wget https://download.qt.io/archive/qt/5.15/5.15.12/submodules/qtbase-everywhere-opensource-src-5.15.12.tar.xz
-$ tar xf qtbase-everywhere-opensource-src-5.15.12.tar.xz
-$ ./qtbase-everywhere-src-5.15.12/configure -release -static -opensource -confirm-license -nomake examples -opengl -fontconfig -system-freetype -qt-zlib -qt-libjpeg -qt-libpng -qt-pcre -qt-harfbuzz -prefix .
-$ make -s -j 4
+```sh
+mkdir -p build/qt
+cd build/qt
+qmake ../../cubiomes-viewer.pro CONFIG+=release CONFIG-=debug
+make -j8
 ```
 
-## Get the Cubiomes Sources
+Use `mingw32-make` on Windows. qmake accepts `MINEBIOMES_ROOT`,
+`MINEBIOMES_CUDA_ROOT` and `MB_PYTHON` as path overrides. CUDA host sources
+are compiled with the viewer, so keep the CUDA checkout even for CPU-only
+Qt builds. Device modules are optional.
 
-The cubiomes-viewer repository includes the cubiomes library as a submodule and requires a recursive clone:
-```
-$ git clone --recurse-submodules --branch codex/cuda-and-cpu-profiles https://github.com/meownifold/cubiomes-viewer.git
-```
-If you have QtCreator you can now just open the `cubiome-viewer.pro` file and configure the project.
+## Windows distribution and verification
 
-Alternatively you can manually prepare a build directory:
-```
-$ cd cubiomes-viewer
-$ mkdir build
-$ cd build
-```
-and build cubiomes-viewer:
-```
-$ qmake ..
-$ make
+Install .NET SDK with .NET 8 support, Windows SDK, MinGW-w64 GCC, Ninja,
+CMake 3.18+ and a Qt MinGW kit. The first publish restores Windows App SDK
+from NuGet. Use the Qt and compiler directories matching your installation.
+Run these commands from the viewer source folder.
+
+```powershell
+python tools/build_windows.py --qt-bin C:/Qt/6.11.2/mingw_64/bin --mingw-bin C:/Qt/Tools/mingw1310_64/bin --cuda --sm 86 --test --zip
 ```
 
-#### Notes:
+The distribution appears under `build/windows`. The CLI and Qt runtime live
+in its Qt subdirectory. The `--test` switch runs the WinUI map and search
+adapter on every release, replays 41,400 quart samples on the Qt adapter,
+and checks that the deployed CLI runs with only the system DLL directory
+on PATH. With CUDA it also requires an NVIDIA GPU, checks the 33 modern
+WinUI releases and compares fixed-height and surface scans in three modes.
 
-With some Qt installs it is `qmake-qt5` instead.
-With MinGW the make command is something like `minwgw32-make` instead.
-If the commands are not found, make sure that the Qt `bin` directory is in the `PATH` variable.
-(The same applies to `C:/Qt/Qt15.12.12/Tools/mingw730_64/bin` or wherever your compiler is installed.)
+For WinUI alone use
+
+```powershell
+dotnet publish winui/CubiomesViewer.csproj -c Release -r win-x64 --self-contained true -o build/WinUI -p:EnableCuda=true -p:CudaSM=86
+dotnet run --project winui/tests/MapChecks.csproj -c Release -- build/WinUI --gpu
+```
+
+Remove the two CUDA properties and `--gpu` for CPU-only testing. For complete
+release acceptance run the core and CUDA suites too. See `VERIFICATION.md`
+and `BENCHMARKS.md` in the corresponding repositories.
 
 ### Optional CUDA acceleration on Windows or Linux
 
@@ -132,7 +94,7 @@ the following from the repository root and copy the result next to the viewer.
 Keep multiply and add separate to reproduce cubiomes' noise and spline calculations.
 
 ```sh
-nvcc --ptx --std=c++14 --fmad=false --gpu-architecture=compute_75 components/cubiomes-cuda/src/viewer_scan.cu -o viewer-scan.ptx
+nvcc --ptx --std=c++14 --fmad=false --gpu-architecture=compute_75 ../MineBiomes-CUDA/src/viewer_scan.cu -o viewer-scan.ptx
 ```
 
 Launch the viewer with `--cuda` to opt in, or check **Edit → Use CUDA for scans**
@@ -153,12 +115,14 @@ at most 64 placement regions and use a supported structure.
 
 #### Overworld precision
 
+26.3 uses the release FP32 operation order for all four switches. Older FP64 versions support refinement when their sampler allows it.
+
 Select a mode under **Edit → Overworld biome precision**, or start the viewer
 with one of the following switches. The spawn-biome scanner accepts them too.
 
 | Switch | How a column is evaluated |
 | --- | --- |
-| `--cuda` | Uses cubiomes' original precision for noise, splines and biome decisions. |
+| `--cuda` | Uses the version-specific MineBiomes sampler and classifier. |
 | `--cuda-fp32` | Uses FP32 for lattice-local noise interpolation, including the two coordinate-shift noises. Biome boundaries can move. |
 | `--cuda-checked` | Uses exact coordinate shifts and integer lattice indices, then FP32 interpolation within each cell. It propagates noise error bounds through the spline and biome classification, and recomputes columns in the original precision when the height or winning biome could change. |
 | `--cuda-queued` | Applies the same boundary checks. Each fixed-height tile uses one GPU refinement batch. Surface tiles first refine uncertain heights, then use the resolved neighboring heights to collect and refine uncertain biome assignments. |
@@ -174,8 +138,8 @@ seed per line. The command below searches sea level (Y=63) on the default
 Minecraft version and writes one result per seed in input order.
 
 ```sh
-cubiomes-viewer --scan-spawn-biomes --seeds seeds.txt --side 3072 --cuda-checked --out sea.csv
-cubiomes-viewer --scan-spawn-biomes --seeds seeds.txt --side 3072 --surface --cuda-checked --matches-only --out matches.csv
+minebiomes-viewer --scan-spawn-biomes --seeds seeds.txt --side 3072 --cuda-checked --out sea.csv
+minebiomes-viewer --scan-spawn-biomes --seeds seeds.txt --side 3072 --surface --cuda-checked --matches-only --out matches.csv
 ```
 
 `--surface` uses the viewer's hover estimate `Y~` for each 4×4 column. Both

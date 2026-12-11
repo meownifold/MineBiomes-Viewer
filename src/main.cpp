@@ -87,7 +87,7 @@ int main(int argc, char *argv[])
     if (usage)
     {
         const char *msg =
-                "Usage: cubiomes-viewer [options]\n"
+                "Usage: minebiomes-viewer [options]\n"
                 "Options:\n"
                 "      --help                 Display this help and exit.\n"
                 "      --version              Output version information and exit.\n"
@@ -107,7 +107,7 @@ int main(int argc, char *argv[])
     }
     if (version)
     {
-        printf("%s %s\n", APP_STRING, getVersStr().toLocal8Bit().data());
+        printf("minebiomes-viewer %s\n", getVersStr().toLocal8Bit().data());
         exit(0);
     }
 
@@ -149,6 +149,7 @@ int main(int argc, char *argv[])
         QApplication::setAttribute(Qt::AA_UseStyleSheetPropagationInWidgetStyles, false);
 
         QApplication app(argc, argv);
+        app.setApplicationDisplayName("MineBiomes Viewer");
 
         MainWindow mw(sessionpath, resultspath);
         mw.show();

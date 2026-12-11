@@ -1,45 +1,34 @@
-# Cubiomes Viewer · WinUI 3
+# MineBiomes Viewer · WinUI 3
 
-Windows x64 桌面版，使用仓库中的 cubiomes 生成 Minecraft Java 版地图。主窗口可选择种子、版本、维度、Y 高度和地图比例。滚轮以指针为中心缩放，拖动平移，单击查询方块坐标和群系。现代主世界另有温度、湿度、大陆性、侵蚀、深度和奇异性六个噪声图层。
+适用于 Windows 10 2004 及更新版本的 x64 系统。解压整个目录后运行
+`MineBiomesViewer.exe`。Qt 版位于 `Qt\minebiomes-viewer.exe`。
+两个程序共用 MineBiomes 的版本数据。程序包中没有 Minecraft 服务端。
 
-## 运行
+## 地图
 
-在发布目录中启动 `CubiomesViewer.exe`。本仓库的发布命令将程序和依赖放在 `build/WinUI3/` 下。将程序复制到另一台电脑时，请复制整个目录。要求 Windows 10 版本 2004 或更新版本，x64。
+- 输入十进制种子或文字种子。拖动地图平移，滚轮围绕指针缩放。单击可查询实际方块的坐标、群系和现代主世界的六项气候值。
+- 点击“网格”显示区块坐标。网格从 16 方块起，缩小时自动拉大间距。导出的 PNG 包含群系或气候图层和结构标记，屏幕上的网格、十字和按钮不会写入图片。
+- “正式版”条目使用具体的发布版本，覆盖 85 个主世界版本。相近的内置生成器条目保留下界、末地、结构和大型生物群系等已实现功能。26.4 目前只提供主世界群系和气候。1∶4 图显示四分之一分辨率的群系样本，更粗的比例用于预览。精确定位请选 1∶1。
+- CUDA 包可勾选“CUDA 地图与种子搜索”。状态栏会显示实际使用的后端。现代主世界的普通地图在 1∶1、1∶4 和至少 4,096 个采样点时可加速。驱动、模块或版本不支持时自动使用 CPU。
 
-## 通过配置适配新版本
+## 分析与搜索
 
-1. 复制 [版本复用示例](https://github.com/meownifold/cubiomes-p/blob/3cfae4fafb7de952c5350cd8a55421a74daf65bc/examples/compatible-version.json)，填写新版本的 `id`、`displayName` 和已验证兼容的 `generatorVersion`。
-2. 如果现代主世界的噪声参数变化，在 [噪声参数示例](https://github.com/meownifold/cubiomes-p/blob/3cfae4fafb7de952c5350cd8a55421a74daf65bc/examples/noise-parameters.json) 的基础上修改资源名、起始八度和振幅。群系的气候区间及配色见 [群系规则示例](https://github.com/meownifold/cubiomes-p/blob/3cfae4fafb7de952c5350cd8a55421a74daf65bc/examples/biome-overrides.json)。
-3. 如果更新的是整张群系参数表，可用 [26.3 群系表示例](https://github.com/meownifold/cubiomes-p/blob/3cfae4fafb7de952c5350cd8a55421a74daf65bc/examples/map-26.3-from-26.2.json)。它从 26.2 生成器取得气候值，再按 26.3 的外部数据表查找群系。复制该示例时一起复制相邻的 `tables` 目录。
-4. 在地图设置的配置菜单中打开 JSON，也可以把配置放在 `%LOCALAPPDATA%\CubiomesViewer\Profiles\` 并重载。选择配置后，地图、方块查询、群系统计和种子搜索都会使用同一份配置。
+1. 点击“分析与搜索”，选择“按多个坐标和群系搜索种子”。输入 X、Y、Z，选择所需群系。勾选“排除此群系”可添加反向条件。
+2. 需要更多条件时，点击“保留条件”再编辑当前行。搜索要求当前行和所有保留条件同时成立。相同条件只检查一次。
+3. 输入起始种子和数量，或导入 TXT、CSV 列表，最多 100 万项。列表每行首列是有符号或无符号 64 位十进制种子。支持 seed 表头、空行和以 # 开头的注释。保留输入顺序和重复值。
+4. 计算完成后可选择结果回到当前条件的坐标和高度。界面显示前 500 条，导出 CSV 包含全部匹配项。停止后只保留完整检查过的批次。导入电子表格时把种子列设为文本，以保留全部数字。
+5. 支持 CUDA 的版本在候选数达到 1,024 时尝试 GPU 查询。小批次、复杂 JSON 配置和旧版本使用 CPU。搜索始终按方块坐标执行。
 
-新版本的结构放置需要单独验证。自定义配置默认关闭结构查询。修改噪声或群系分配后，旧版结构算法对群系及地形的判断也可能改变。[完整配置说明](https://github.com/meownifold/cubiomes-p/blob/3cfae4fafb7de952c5350cd8a55421a74daf65bc/PROFILES.md)
+“搜索会话”可调用随包提供的 Qt 条件编辑器和命令行引擎，继续使用条件树、48 位发生器和 Lua 筛选。会话按其保存的版本运行。WinUI 中的 JSON 配置适用于原生地图和分析功能。结构标记依赖地形估算，可能与游戏实际放置情况不同。
 
-所用 cubiomes 子模块已修正 26.2 群系表中的两个越界子节点索引。回归测试检查整张表的节点和区间。
+## 自定义配置和编译
 
-## 地图和搜索
+从发布目录的 `Profiles\examples` 复制示例。修改噪声、规则或整张群系参数表时保留相应的相对数据文件。使用“加载配置”打开 JSON，或放入 `%LOCALAPPDATA%\CubiomesViewer\Profiles` 并重载。自定义配置默认关闭结构查询。详见同目录的 `Profiles\README.md`。
 
-- 从结构列表选择要在地图上标出的结构，单击标记可查看坐标。导出 PNG 会保存当前图层与结构标记。
-- “分析与搜索”可以统计当前视野各群系的采样占比、查找匹配的采样点和列出结构。选中结果可定位回地图。种子搜索在给定的 X、Y、Z 处逐个检查一段连续的 64 位种子。
-- “搜索会话”使用原版后端执行已有的条件树、48 位发生器和 Lua 筛选。窗口可以打开 Qt 条件编辑器，选择会话与结果文件，查看进度并停止。它按会话内的版本运行，WinUI 的 JSON 配置适用于 WinUI 原生地图与分析搜索。源码目录已有的 Qt 程序会被自动检测，单独分发时可手动选择 `cubiomes-viewer.exe`。
-
-## 从源码构建
-
-安装支持 .NET 8 的 .NET SDK、Windows SDK、CMake、Ninja 和 **x64 MinGW-w64 GCC**，将 `cmake`、`ninja` 和 `gcc` 放入 PATH。使用含 `cubiomes/generator.c` 的完整检出。从仓库根目录运行以下 PowerShell 命令。
-
-```powershell
-dotnet publish winui/CubiomesViewer.csproj -c Release -r win-x64 --self-contained true -o build/WinUI3
-& .\build\WinUI3\CubiomesViewer.exe
-```
-
-项目使用 CMake 构建原生 DLL，NuGet 还原 Windows App SDK。发布同时包含 .NET 和 Windows App SDK 运行时。[微软的应用分发说明](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/unpackage-winui-app)
-
-可分别运行原生生成器和配置回归测试。
+开发者在三个仓库的同级目录准备好依赖后，从 MineBiomes-Viewer 目录运行
 
 ```powershell
-cmake -S winui/native -B build/winui-native -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_BUILD_TYPE=Release -DCV_BUILD_TESTS=ON
-cmake --build build/winui-native
-ctest --test-dir build/winui-native --output-on-failure
-dotnet run --project components/cubiomes-p/tests/ProfileChecks.csproj
-dotnet run --project winui/tests/MapChecks.csproj -- build/WinUI3
+python tools/build_windows.py --cuda --sm 86 --test --zip
 ```
+
+此示例生成适配 SM 8.6 的 CUBIN 和兼容驱动可加载的 PTX。其他显卡可省略 `--sm 86`。生成 CPU 包时去掉 `--cuda --sm 86`。更多说明见源码中的 `buildguide.md`。

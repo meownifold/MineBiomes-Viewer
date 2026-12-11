@@ -63,6 +63,16 @@ foreach (int scale in new[] { 1, 4, 16, 64, 256 })
             $"Configured climate layer {layer} differs at scale {scale}.");
 }
 var exactProfiles = ReleaseCatalog.OverworldProfiles();
+foreach (int scale in new[] { 1, 4, 16, 64, 256 })
+foreach (int width in new[] { 1, 73, 1013, 1024 })
+foreach (int center in new[] { -30_000_000, -256, -65, -64, -1, 0, 1, 64, 30_000_000 })
+{
+    int origin = NativeMapRequest.ViewOrigin(center, width, scale);
+    Check(origin % scale == 0 && origin >= -30_000_000 && origin + width * scale - 1 <= 30_000_000,
+        "Viewport crossed world border");
+    if (Math.Abs(center) <= 256)
+        Check(origin + (width/2) * scale == Math.Floor((double)center / scale) * scale, "Misaligned center");
+}
 Check(exactProfiles.Count == 85, "Missing official releases");
 foreach (var profile in exactProfiles)
 {
@@ -101,6 +111,46 @@ foreach (var r in new[] { covered, adapted, releaseProfile, noise, ice, newer, o
         "Search results disagree with map inspection");
 }
 Check(NativeMap.Biomes(covered).All(id => id == 256), "Combined profile did not honor the climate override.");
+var lookup = new Dictionary<int, int>();
+long[] inputs = SeedSearch.Parse(["# order", "seed,spawn_x", "0,0", "18446744073709551615,0",
+    "8675309", "-9223372036854775808", "9223372036854775807", "8675309"]);
+Check(inputs.SequenceEqual(new long[] {0, -1, 8675309, long.MinValue, long.MaxValue, 8675309}), "64-bit seed import");
+try { SeedSearch.Parse(["12", "??"]); throw new InvalidDataException("Missing import error"); }
+catch (FormatException ex) { Check(ex.Message.Contains("2"), "Import error line"); }
+try { SeedSearch.Range(long.MaxValue, 2); throw new InvalidDataException("Unchecked seed overflow"); }
+catch (ArgumentException) { }
+foreach (var profile in exactProfiles)
+{
+    var m = NativeMapRequest.FromProfile(profile, 8675309, 0, 0, 1472, 352, 0, 1, 1, 1);
+    var a = new BiomeCondition(1472, 0, 352, NativeMap.BiomeAt(m, 1472, 352), false);
+    var b = new BiomeCondition(-29999980, -64, 29999980,
+        NativeMap.BiomeAt(m with { Seed = 0, Y = -64 }, -29999980, 29999980), true);
+    var climate = ProfileGenerator.ClimateAt(m.Region with { Y = b.Y }, b.X, b.Z);
+    Check(profile.SupportsClimate ? climate != null && climate.SequenceEqual(
+        ProfileGenerator.Climate6(profile.ExactRelease!, m.Seed, b.X, b.Y, b.Z)) : climate == null,
+        $"Point climate for {profile.Id}");
+    var expected = inputs.Where(seed => NativeMap.BiomeAt(m with { Seed = seed }, a.X, a.Z) == a.BiomeId &&
+        NativeMap.BiomeAt(m with { Seed = seed, Y = b.Y }, b.X, b.Z) != b.BiomeId);
+    var search = SeedSearch.Run(m, inputs, [a, b, a], lookup, CancellationToken.None);
+    Check(!search.Stopped && search.Tested == inputs.Length && search.Seeds.SequenceEqual(expected),
+        $"Compound seed query disagrees with exact point reads for {profile.Id}");
+}
+var series = SeedSearch.Range(-1024, 2053);
+var allHits = SeedSearch.Run(ice, series, [new(1472, 0, 352, 255, true)], lookup, CancellationToken.None);
+using var csv = new StringWriter();
+allHits.WriteCsv(csv);
+Check(allHits.Seeds.Length == series.Length && SeedSearch.Parse(csv.ToString().Split('\n')).SequenceEqual(series),
+    "Seed CSV must include matches beyond the first page, in input order");
+var stopped = SeedSearch.Run(ice, series, [new(1472, 0, 352, 1, true)], lookup, new CancellationToken(true));
+Check(stopped.Stopped && stopped.Tested == 0 && stopped.Seeds.Length == 0, "Cancellation returned untested seeds");
+var many = SeedSearch.Range(-32_768, 65_539);
+var conditions = new BiomeCondition[] { new(-29_999_980, -64, 29_999_980, 1, true), new(1472, 0, 352, 1, false) };
+var reference = SeedSearch.Run(ice, many, conditions, lookup, CancellationToken.None);
+var accelerated = SeedSearch.Run(ice, many, conditions, lookup, CancellationToken.None, preferGpu: true);
+Check(accelerated.UsedGpu == requireGpu && accelerated.Tested == many.Length &&
+    reference.Seeds.Length > 0 && accelerated.Seeds.SequenceEqual(reference.Seeds),
+    "CUDA search did not match CPU across the batch boundary or missed a fallback");
+Check(NativeMap.TryGpuSeeds(covered, series, 0, 0, 0) == null, "Custom seed search should use the CPU");
 var pixels = NativeMap.Render(covered);
 Check(pixels[0] == (byte)all.Rgb && pixels[1] == (byte)(all.Rgb >> 8) &&
     pixels[2] == (byte)(all.Rgb >> 16) && pixels[3] == 255, "Unexpected rule color in BGRA.");

@@ -5,33 +5,52 @@
     Title="分析与搜索" PrimaryButtonText="在地图中查看" CloseButtonText="关闭"
     IsPrimaryButtonEnabled="False" Loaded="StartAnalysis" Closed="StopWork">
     <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Spacing="10" MinWidth="300" MaxWidth="560">
+        <StackPanel x:Name="Form" Spacing="10" MinWidth="300" MaxWidth="480">
             <TextBlock x:Name="MapSummary" TextWrapping="Wrap" />
             <ComboBox x:Name="Mode" Header="工具" HorizontalAlignment="Stretch" SelectedIndex="0" SelectionChanged="ModeChanged">
                 <x:String>生物群系统计</x:String>
                 <x:String>在当前视野查找生物群系</x:String>
-                <x:String>按指定坐标的生物群系搜索种子</x:String>
+                <x:String>按多个坐标和群系搜索种子</x:String>
                 <x:String>列出当前视野的结构</x:String>
             </ComboBox>
             <ComboBox x:Name="Biome" Header="生物群系" HorizontalAlignment="Stretch" Visibility="Collapsed" />
             <ComboBox x:Name="Structure" Header="结构类型" HorizontalAlignment="Stretch" Visibility="Collapsed" />
-            <StackPanel x:Name="SeedOptions" Spacing="8" Visibility="Collapsed">
-                <Grid ColumnSpacing="8">
-                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
-                    <TextBox x:Name="SearchX" Header="方块 X" />
-                    <TextBox x:Name="SearchZ" Header="方块 Z" Grid.Column="1" />
-                </Grid>
-                <Grid ColumnSpacing="8">
-                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
-                    <TextBox x:Name="FirstSeed" Header="起始种子" />
-                    <TextBox x:Name="SeedCount" Header="检查数量" Text="1000" Grid.Column="1" />
-                </Grid>
-            </StackPanel>
+            <ContentControl x:Name="SeedOptions" Visibility="Collapsed" HorizontalContentAlignment="Stretch">
+                <StackPanel Spacing="8">
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                        <TextBox x:Name="SearchX" Header="方块 X" />
+                        <TextBox x:Name="SearchY" Header="方块 Y" Grid.Column="1" />
+                        <TextBox x:Name="SearchZ" Header="方块 Z" Grid.Column="2" />
+                    </Grid>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <CheckBox x:Name="Exclude" Content="排除此群系" MinWidth="100"/>
+                        <Button Content="保留条件" Click="PinCondition"/>
+                        <Button Content="移除选中" Click="RemoveCondition"/>
+                    </StackPanel>
+                    <TextBlock Text="种子须同时满足当前条件和下方保留的条件。" TextWrapping="Wrap"
+                               Style="{StaticResource CaptionTextBlockStyle}"/>
+                    <ListView x:Name="Conditions" MaxHeight="108" Visibility="Collapsed"/>
+                    <Grid x:Name="RangeInputs" ColumnSpacing="8">
+                        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                        <TextBox x:Name="FirstSeed" Header="起始种子" />
+                        <TextBox x:Name="SeedCount" Header="检查数量" Text="10000" Grid.Column="1" />
+                    </Grid>
+                    <StackPanel Spacing="8" Orientation="Horizontal">
+                        <Button Content="导入种子列表" Click="ImportSeeds"/>
+                        <Button x:Name="UseRange" Content="改用连续种子" Click="ClearSeeds" Visibility="Collapsed"/>
+                    </StackPanel>
+                    <TextBlock x:Name="SeedFile" Visibility="Collapsed" TextWrapping="Wrap"/>
+                </StackPanel>
+            </ContentControl>
+            <TextBlock x:Name="QuerySummary" TextWrapping="Wrap" Visibility="Collapsed"/>
             <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button x:Name="EditButton" Content="修改条件" Click="EditConditions" Visibility="Collapsed"/>
                 <Button x:Name="RunButton" Content="计算" Click="RunClick" />
                 <Button x:Name="CancelButton" Content="停止" Click="CancelClick" Visibility="Collapsed" />
+                <Button x:Name="ExportButton" Content="导出全部匹配种子" Click="ExportSeeds" Visibility="Collapsed" />
             </StackPanel>
-            <ProgressBar x:Name="Working" IsIndeterminate="True" Visibility="Collapsed"/>
+            <ProgressBar x:Name="Working" IsIndeterminate="True" Minimum="0" Visibility="Collapsed"/>
             <TextBlock x:Name="Status" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
             <ListView x:Name="Results" MaxHeight="255" SelectionChanged="SelectResult"/>
         </StackPanel>

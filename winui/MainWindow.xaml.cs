@@ -37,7 +37,7 @@ public sealed partial class MainWindow : Window
         { "生物群系", "温度", "湿度", "大陆性", "侵蚀", "深度", "奇异性" };
     private static readonly string SelectionFile = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CubiomesViewer", "winui-profile.json");
-    private const int WorldLimit = 30_000_000;
+    private const int WorldLimit = NativeMapRequest.WorldLimit;
 
     private readonly SemaphoreSlim _renderLock = new(1, 1);
     private CancellationTokenSource? _renderCancellation;
@@ -341,14 +341,10 @@ public sealed partial class MainWindow : Window
         double reduction = Math.Max(1, Math.Max(Viewport.ActualWidth, Viewport.ActualHeight) / 1024);
         int width = Math.Max(1, (int)Math.Round(Viewport.ActualWidth / reduction));
         int height = Math.Max(1, (int)Math.Round(Viewport.ActualHeight / reduction));
-        int x = (int)Math.Floor((double)_centerX / _scale - width / 2.0) * _scale;
-        int z = (int)Math.Floor((double)_centerZ / _scale - height / 2.0) * _scale;
-        // The native generator validates the full rectangle, including its final block.
-        int minCell = (int)Math.Ceiling((double)-WorldLimit / _scale);
-        int maxEdge = (WorldLimit + 1) / _scale;
-        x = Math.Clamp(x, minCell * _scale, (maxEdge - width) * _scale);
-        z = Math.Clamp(z, minCell * _scale, (maxEdge - height) * _scale);
-        return NativeMapRequest.FromProfile(p, _seed, dim.Id, layer.Id, x, z, _height, _scale, width, height);
+        int x = NativeMapRequest.ViewOrigin(_centerX, width, _scale);
+        int z = NativeMapRequest.ViewOrigin(_centerZ, height, _scale);
+        return NativeMapRequest.FromProfile(p, _seed, dim.Id, layer.Id, x, z, _height, _scale, width, height)
+            with { FocusX = _centerX, FocusZ = _centerZ };
     }
 
     private void GpuChanged(object sender, RoutedEventArgs e) => ScheduleRender();
@@ -399,6 +395,7 @@ public sealed partial class MainWindow : Window
             DisplayedPixels = pixels;
             DisplayedVersion = profile.DisplayName;
             _markers = markers;
+            DrawGrid(request);
             DrawMarkers(request);
             AnalysisButton.IsEnabled = ExportButton.IsEnabled = true;
             string count = structure is { Id: >= 0 } && structureError == null ? $"  ·  {structure.Name} {markers.Count} 处" : "";
@@ -549,11 +546,15 @@ public sealed partial class MainWindow : Window
         int sequence = ++_sampleSequence;
         try
         {
-            string value = await Task.Run(() => NativeMap.Sample(frame, x, z));
+            var (value, climate) = await Task.Run(() => (NativeMap.Sample(frame, x, z),
+                ProfileGenerator.ClimateAt(frame.Region, x, z)));
             if (_closed || sequence != _sampleSequence || !ReferenceEquals(frame, DisplayedRequest)) return;
             var nearest = _markers.FirstOrDefault(m => Math.Abs(m.X - x) <= blocksPerX * 5 && Math.Abs(m.Z - z) <= blocksPerZ * 5);
             string marker = nearest == null ? "" : $"  ·  {nearest.Name} ({nearest.X}, {nearest.Z})";
             PointStatus.Text = $"X {x}   Y {frame.Y}   Z {z}  ·  {value}{marker}";
+            if (climate != null)
+                PointStatus.Text += "\n" + string.Join("   ", climate.Select((v, i) =>
+                    $"{LayerNames[i + 1]} {v / 10000.0:0.0000}"));
             PointPanel.Visibility = Visibility.Visible;
         }
         catch (Exception ex)

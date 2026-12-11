@@ -13,9 +13,17 @@ public sealed partial class MainWindow
         if (DisplayedRequest is not { } request) return;
         try
         {
-            var dialog = new AnalysisDialog(request, DisplayedVersion ?? request.Generator) { XamlRoot = Content.XamlRoot };
+            var dialog = new AnalysisDialog(request, DisplayedVersion ?? request.Generator,
+                WindowNative.GetWindowHandle(this), GpuBox.IsChecked == true) { XamlRoot = Content.XamlRoot };
             if (await dialog.ShowAsync() == ContentDialogResult.Primary && dialog.Selection is { } result)
+            {
+                if (result.Y is int height)
+                {
+                    _height = height;
+                    YInput.Text = Format(height);
+                }
                 ApplySeedAndCenter(result.Seed, result.X, result.Z);
+            }
         }
         catch (Exception ex) { ShowMessage("无法打开分析工具", ex.Message); }
     }

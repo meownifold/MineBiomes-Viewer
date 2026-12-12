@@ -73,6 +73,10 @@ def main():
             modules.append(f"viewer-scan-sm{args.sm}.cubin")
         for module in modules:
             shutil.copy2(destination/module, qt/module)
+        offline = destination/"offline"
+        offline.mkdir(exist_ok=True)
+        for script in ("generate.py", "worldcheck.py", "Offline.java", "GpuBiomes.java", "README.md"):
+            shutil.copy2(CUDA/"offline"/script, offline/script)
     notices = destination/"licenses"
     notices.mkdir(exist_ok=True)
     for src, filename in [(CORE/"LICENSE", "MineBiomes-GPL.txt"), (CUDA/"LICENSE", "MineBiomes-CUDA-GPL.txt"),
@@ -109,8 +113,17 @@ def main():
     if args.zip:
         with zipfile.ZipFile(work/(name+".zip"), "w", compression=zipfile.ZIP_DEFLATED) as archive:
             for path in sorted(destination.rglob("*")):
-                if path.is_file() and path.suffix != ".pdb":
+                if path.is_file() and path.suffix not in (".pdb", ".pyc", ".jar", ".class"):
                     archive.write(path, path.relative_to(work))
+        if args.cuda:
+            package = "MineBiomes-Offline-26.4-win-x64"
+            with zipfile.ZipFile(work/(package+".zip"), "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                for filename in ("CubiomesProfile.dll", "MineBiomesCUDA.dll", *modules):
+                    archive.write(destination/filename, f"{package}/{filename}")
+                for folder in (offline, notices):
+                    for path in sorted(folder.iterdir()):
+                        if path.is_file() and path.suffix in (".py", ".java", ".md", ".txt"):
+                            archive.write(path, f"{package}/{folder.name}/{path.name}")
     print("Ready:", destination/"MineBiomesViewer.exe")
 
 

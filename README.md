@@ -15,6 +15,10 @@ Select CUDA explicitly. Unsupported requests use the CPU. The 26.4 profile
 currently covers Overworld biomes and climate. Existing Qt preferences
 retain their original settings key.
 
+The CUDA distribution also contains the experimental 26.4 offline generator.
+Run `python offline/generate.py --help` in the extracted package for usage.
+It requires JDK 25 and a separately supplied official server bundle.
+
 ## Build and verify
 
 Use sibling source directories named `MineBiomes`, `MineBiomes-CUDA` and

@@ -24,6 +24,8 @@
 
 ## 自定义配置和编译
 
+CUDA 包附带独立的 26.4 离线生成器。它需要本机的 JDK 25 和官方 26.4 服务端 JAR。解压后从包的根目录运行 `python offline/generate.py --help` 可查看参数，操作说明在包内的 `offline/README.md`。单独的 CPU 包不含此工具。
+
 从发布目录的 `Profiles\examples` 复制示例。修改噪声、规则或整张群系参数表时保留相应的相对数据文件。使用“加载配置”打开 JSON，或放入 `%LOCALAPPDATA%\CubiomesViewer\Profiles` 并重载。自定义配置默认关闭结构查询。详见同目录的 `Profiles\README.md`。
 
 开发者在三个仓库的同级目录准备好依赖后，从 MineBiomes-Viewer 目录运行

@@ -31,7 +31,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: ${{ vars.MINEBIOMES_CUDA_REPOSITORY || 'meownifold/MineBiomes-CUDA' }}
-          ref: 'b605db05e63888f907911f388ddee76092d01137'
+          ref: '93ba52c3b2fb77db5562fcb9b5de981d1bd63530'
           path: MineBiomes-CUDA
           persist-credentials: false
       - uses: actions/setup-python@v5

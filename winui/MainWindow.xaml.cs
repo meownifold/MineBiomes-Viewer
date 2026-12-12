@@ -46,6 +46,7 @@ public sealed partial class MainWindow : Window
     private long _seed;
     private int _centerX, _centerZ, _height = 64, _scale = 4;
     private int _sampleSequence;
+    private bool _requestedGpu, _renderedWithGpu;
     private bool _loaded, _changingLists, _closed;
     private bool? _wide;
     private uint? _pointerId;
@@ -242,21 +243,16 @@ public sealed partial class MainWindow : Window
     {
         if (ProfileBox.SelectedItem is not VersionProfile profile || DimensionBox.SelectedItem is not MapChoice dim) return;
         int previousLayer = (LayerBox.SelectedItem as MapChoice)?.Id ?? 0;
-        int previousType = (StructureBox.SelectedItem as MapChoice)?.Id ?? -1;
         int layerCount = profile.SupportsClimate && dim.Id == 0 ? LayerNames.Length : 1;
         var layers = Enumerable.Range(0, layerCount).Select(i => new MapChoice(i, LayerNames[i])).ToArray();
         LayerBox.ItemsSource = layers;
         LayerBox.SelectedItem = layers.FirstOrDefault(x => x.Id == previousLayer) ?? layers[0];
-        var types = new List<MapChoice> { new(-1, "关闭") };
-        if (profile.EnableStructures)
-            types.AddRange(NativeMap.StructureTypes(profile.GeneratorVersion, dim.Id).Select(t => new MapChoice(t.Id, t.Name)));
-        StructureBox.ItemsSource = types;
-        StructureBox.SelectedItem = types.Find(t => t.Id == previousType) ?? types[0];
-        StructureBox.IsEnabled = types.Count > 1;
+        UpdateStructureChoices(profile.EnableStructures
+            ? NativeMap.StructureTypes(profile.GeneratorVersion, dim.Id)
+            : Array.Empty<StructureType>());
     }
 
     private void LayerChanged(object sender, SelectionChangedEventArgs e) => ScheduleRender();
-    private void StructureChanged(object sender, SelectionChangedEventArgs e) => ScheduleRender();
     private static string Format(long value) => value.ToString(CultureInfo.InvariantCulture);
 
     private void ApplySeed(object sender, RoutedEventArgs e)
@@ -357,7 +353,8 @@ public sealed partial class MainWindow : Window
         bool usedGpu = false;
         var layer = (MapChoice)LayerBox.SelectedItem;
         var dimension = (MapChoice)DimensionBox.SelectedItem;
-        var structure = (MapChoice?)StructureBox.SelectedItem;
+        var selected = SelectedStructures();
+        LocationsButton.IsEnabled = false;
         _renderCancellation?.Cancel();
         using var cancellation = new CancellationTokenSource();
         _renderCancellation = cancellation;
@@ -372,37 +369,49 @@ public sealed partial class MainWindow : Window
             await Task.Delay(90, token);
             await _renderLock.WaitAsync(token);
             byte[] pixels;
-            IReadOnlyList<MapStructure> markers = Array.Empty<MapStructure>();
-            string? structureError = null;
+            StructureLayer structures;
             try
             {
-                pixels = await Task.Run(() => NativeMap.Render(request, requestGpu, out usedGpu), token);
-                token.ThrowIfCancellationRequested();
-                if (structure is { Id: >= 0 })
+                if (request == DisplayedRequest && DisplayedPixels != null && requestGpu == _requestedGpu)
                 {
-                    try { markers = await Task.Run(() => NativeMap.FindStructures(request, structure.Id), token); }
-                    catch (Exception ex) when (ex is not OperationCanceledException) { structureError = ex.Message; }
+                    // Toggling structure layers does not change the underlying biome raster.
+                    pixels = DisplayedPixels;
+                    usedGpu = _renderedWithGpu;
                 }
+                else
+                {
+                    pixels = await Task.Run(() => NativeMap.Render(request, requestGpu, out usedGpu), token);
+                }
+                token.ThrowIfCancellationRequested();
+                structures = await Task.Run(() => StructureLayer.Find(request, selected, token), token);
             }
             finally { _renderLock.Release(); }
             token.ThrowIfCancellationRequested();
-            var bitmap = new WriteableBitmap(request.Width, request.Height);
-            using (var output = bitmap.PixelBuffer.AsStream()) output.Write(pixels, 0, pixels.Length);
-            bitmap.Invalidate();
-            MapImage.Source = bitmap;
+            if (!ReferenceEquals(pixels, DisplayedPixels))
+            {
+                var bitmap = new WriteableBitmap(request.Width, request.Height);
+                using (var output = bitmap.PixelBuffer.AsStream()) output.Write(pixels, 0, pixels.Length);
+                bitmap.Invalidate();
+                MapImage.Source = bitmap;
+            }
+            _requestedGpu = requestGpu;
+            _renderedWithGpu = usedGpu;
             MapTranslation.X = MapTranslation.Y = 0;
             DisplayedRequest = request;
             DisplayedPixels = pixels;
             DisplayedVersion = profile.DisplayName;
-            _markers = markers;
+            _markers = structures.Markers;
+            LocationsButton.IsEnabled = _markers.Count > 0;
             DrawGrid(request);
             DrawMarkers(request);
             AnalysisButton.IsEnabled = ExportButton.IsEnabled = true;
-            string count = structure is { Id: >= 0 } && structureError == null ? $"  ·  {structure.Name} {markers.Count} 处" : "";
+            string count = selected.Length > 0 ? $"  ·  已标记 {_markers.Count:N0} 处结构" : "";
             string backend = usedGpu ? "CUDA" : "CPU";
             string detail = request.Scale > 4 ? "预览" : "采样";
             MapStatus.Text = $"{backend}  ·  {profile.DisplayName}  ·  {dimension.Name} / {layer.Name}  ·  Y {request.Y}  ·  {request.Scale} 方块/{detail}{count}";
-            if (structureError != null) ShowMessage("结构查询失败", structureError, InfoBarSeverity.Warning);
+            if (structures.Warnings.Count > 0)
+                ShowMessage("部分结构未显示", string.Join("\n", structures.Warnings), InfoBarSeverity.Warning);
+            else if (Notice.Title == "部分结构未显示") Notice.IsOpen = false;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
@@ -427,27 +436,6 @@ public sealed partial class MainWindow : Window
                 if (!_closed) RenderProgress.Visibility = Visibility.Collapsed;
             }
         }
-    }
-
-    private void DrawMarkers(NativeMapRequest request)
-    {
-        StructureOverlay.Children.Clear();
-        if (_markers.Count == 0) return;
-        var symbols = new GeometryGroup();
-        double sx = Viewport.ActualWidth / (request.Width * request.Scale);
-        double sz = Viewport.ActualHeight / (request.Height * request.Scale);
-        foreach (var marker in _markers)
-        {
-            symbols.Children.Add(new EllipseGeometry
-            {
-                Center = new Point((marker.X - request.X) * sx, (marker.Z - request.Z) * sz),
-                RadiusX = 3, RadiusY = 3
-            });
-        }
-        StructureOverlay.Children.Add(new Microsoft.UI.Xaml.Shapes.Path
-        {
-            Data = symbols, Fill = new SolidColorBrush(Colors.Gold), Stroke = new SolidColorBrush(Colors.Black), StrokeThickness = 1
-        });
     }
 
     private void ZoomOut(object sender, RoutedEventArgs e) => Zoom(1, null);
@@ -549,7 +537,7 @@ public sealed partial class MainWindow : Window
             var (value, climate) = await Task.Run(() => (NativeMap.Sample(frame, x, z),
                 ProfileGenerator.ClimateAt(frame.Region, x, z)));
             if (_closed || sequence != _sampleSequence || !ReferenceEquals(frame, DisplayedRequest)) return;
-            var nearest = _markers.FirstOrDefault(m => Math.Abs(m.X - x) <= blocksPerX * 5 && Math.Abs(m.Z - z) <= blocksPerZ * 5);
+            var nearest = StructureLayer.HitTest(_markers, x, z, 6 * Math.Max(blocksPerX, blocksPerZ));
             string marker = nearest == null ? "" : $"  ·  {nearest.Name} ({nearest.X}, {nearest.Z})";
             PointStatus.Text = $"X {x}   Y {frame.Y}   Z {z}  ·  {value}{marker}";
             if (climate != null)

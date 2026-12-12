@@ -47,7 +47,7 @@ public sealed partial class AnalysisDialog : ContentDialog
         Biome.ItemsSource = biomeChoices.Select(item => item.Name).ToArray();
         if (biomeChoices.Length > 0) Biome.SelectedIndex = Math.Max(0, Array.FindIndex(biomeChoices, item => item.Name == "plains"));
         structureChoices = frame.StructuresEnabled ? NativeMap.StructureTypes(frame.Generator, frame.Dimension) : Array.Empty<StructureType>();
-        Structure.ItemsSource = structureChoices.Select(item => item.Name).ToArray();
+        Structure.ItemsSource = structureChoices.Select(item => item.Style.Label).ToArray();
         if (Structure.Items.Count != 0) Structure.SelectedIndex = 0;
     }
 
@@ -142,7 +142,7 @@ public sealed partial class AnalysisDialog : ContentDialog
         if (mode == 3)
         {
             var structures = NativeMap.FindStructures(frame, type);
-            foreach (var s in structures)
+            foreach (var s in StructureLayer.ByDistance(frame, structures))
                 rows.Add(new($"{s.Name}  ·  X {s.X}, Z {s.Z}", frame.Seed, s.X, s.Z, true));
             return (rows, $"找到 {rows.Count:N0} 处结构。");
         }

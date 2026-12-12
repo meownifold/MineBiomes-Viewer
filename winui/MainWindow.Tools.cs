@@ -42,7 +42,7 @@ public sealed partial class MainWindow
             if (markers.Count > 0)
             {
                 pixels = (byte[])pixels.Clone();
-                foreach (var marker in markers) PaintMarker(pixels, request, marker);
+                foreach (var marker in markers) marker.Paint(pixels, request);
             }
             using var transaction = await file.OpenTransactedWriteAsync();
             transaction.Stream.Size = 0;
@@ -54,20 +54,5 @@ public sealed partial class MainWindow
             ShowMessage("已导出地图", file.Path, InfoBarSeverity.Success);
         }
         catch (Exception ex) { ShowMessage("地图导出失败", ex.Message); }
-    }
-
-    private static void PaintMarker(byte[] pixels, NativeMapRequest r, MapStructure marker)
-    {
-        int cx = (marker.X - r.X) / r.Scale, cz = (marker.Z - r.Z) / r.Scale;
-        for (int dz = -3; dz <= 3; dz++)
-        for (int dx = -3; dx <= 3; dx++)
-        {
-            int x = cx + dx, z = cz + dz, distance = dx * dx + dz * dz;
-            if (distance > 9 || x < 0 || x >= r.Width || z < 0 || z >= r.Height) continue;
-            int offset = 4 * (z * r.Width + x);
-            pixels[offset] = 0;
-            pixels[offset + 1] = distance > 5 ? (byte)0 : (byte)215;
-            pixels[offset + 2] = distance > 5 ? (byte)0 : (byte)255;
-        }
     }
 }

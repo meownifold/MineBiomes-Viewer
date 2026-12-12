@@ -47,9 +47,6 @@ internal sealed record NativeMapRequest(string Generator, long Seed, int Dimensi
         (Dimension == 0 && BiomeTableVersion != null);
 }
 
-internal sealed record MapStructure(string Name, int X, int Z);
-internal sealed record StructureType(int Id, string Name);
-
 internal static class NativeMap
 {
     private const string Dll = "CubiomesProfile";
@@ -209,7 +206,8 @@ internal static class NativeMap
             r.X, r.Z, right, bottom, positions, positions.Length);
         Check(count);
         if (count > positions.Length) throw new InvalidOperationException("视野内的结构超过 4096 个，请放大地图后重试。");
-        return positions.Take(count).Select(p => new MapStructure(name, p.X, p.Z)).ToArray();
+        var kind = new StructureType(type, name);
+        return positions.Take(count).Select(p => new MapStructure(kind, p.X, p.Z)).ToArray();
     }
 
     private static void Check(int code)

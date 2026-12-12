@@ -31,6 +31,7 @@
                 </StackPanel>
             </CommandBar.Content>
             <AppBarButton x:Name="AnalysisButton" Label="分析与搜索" Icon="Find" IsEnabled="False" Click="OpenAnalysis" />
+            <AppBarButton x:Name="LocationsButton" Label="结构清单" Icon="List" IsEnabled="False" Click="OpenLocations" />
             <AppBarButton Label="搜索会话" Icon="OpenFile" Click="OpenSessionWindow" />
             <AppBarButton x:Name="ExportButton" Label="导出 PNG" Icon="Save" IsEnabled="False" Click="ExportMap" />
         </CommandBar>
@@ -66,8 +67,23 @@
                                   HorizontalAlignment="Stretch" SelectionChanged="LayerChanged" />
                         <CheckBox x:Name="GpuBox" Content="CUDA 地图与种子搜索" Visibility="Collapsed"
                                   Click="GpuChanged" ToolTipService.ToolTip="支持现代主世界群系图和批量种子搜索。自定义规则、噪声图层和小批量查询会自动使用 CPU。" />
-                        <ComboBox x:Name="StructureBox" Header="显示结构" ItemTemplate="{StaticResource MapItem}"
-                                  HorizontalAlignment="Stretch" SelectionChanged="StructureChanged" />
+                        <DropDownButton x:Name="StructureBox" Content="显示结构" HorizontalAlignment="Stretch"
+                                        ToolTipService.ToolTip="可同时选择多种结构。标记为估算位置。">
+                            <DropDownButton.Flyout>
+                                <Flyout Placement="Right">
+                                    <StackPanel Spacing="8" Width="216">
+                                        <Grid>
+                                            <TextBlock Text="结构图层" VerticalAlignment="Center" Style="{StaticResource SubtitleTextBlockStyle}" />
+                                            <Button Content="全部清除" HorizontalAlignment="Right" Click="ClearStructures" />
+                                        </Grid>
+                                        <ScrollViewer MaxHeight="360" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                            <StackPanel x:Name="StructureChoices" />
+                                        </ScrollViewer>
+                                        <TextBlock Text="估算位置可能与游戏实际放置不同。" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" />
+                                    </StackPanel>
+                                </Flyout>
+                            </DropDownButton.Flyout>
+                        </DropDownButton>
                         <TextBlock Text="定位" Style="{StaticResource SubtitleTextBlockStyle}" Margin="0,8,0,0" />
                         <Grid ColumnSpacing="8">
                             <Grid.ColumnDefinitions>

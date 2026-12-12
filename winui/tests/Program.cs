@@ -31,6 +31,41 @@ static void Check(bool ok, string what)
 }
 
 var original = Map("26.2");
+CheckStructureLayers(original with { X = -2048, Z = -2048, Y = -64, Scale = 4,
+    Width = 1024, Height = 1024, FocusX = 0, FocusZ = 0, Seed = 3 });
+
+static void CheckStructureLayers(NativeMapRequest frame)
+{
+    var types = NativeMap.StructureTypes(frame.Generator, 0);
+    var village = types.Single(t => t.Name == "village");
+    var portal = types.Single(t => t.Name == "ruined_portal");
+    Check(village.Style.Rgb != portal.Style.Rgb, "Structure colours");
+    var layer = StructureLayer.Find(frame, new[] { village, portal, village }, CancellationToken.None);
+    var reference = NativeMap.FindStructures(frame, village.Id).Concat(NativeMap.FindStructures(frame, portal.Id));
+    Check(layer.Warnings.Count == 0 && layer.Markers.SequenceEqual(reference) &&
+        layer.Markers.Select(m => m.Kind).Distinct().Count() == 2, "Multi-structure query");
+    var far = new MapStructure(portal, 29_999_997, -29_999_999);
+    var close = new MapStructure(village, 29_999_999, -29_999_999);
+    var opposite = new MapStructure(portal, -29_999_999, 29_999_999);
+    var markers = new[] { opposite, far, close };
+    var edge = frame with { FocusX = close.X, FocusZ = close.Z, Width = 2, Height = 2,
+        Scale = 1, X = close.X - 1, Z = close.Z, Seed = long.MinValue };
+    Check(StructureLayer.ByDistance(edge, markers).SequenceEqual(new[] { close, far, opposite }) &&
+        StructureLayer.HitTest(markers, close.X, close.Z, 6) == close &&
+        StructureLayer.HitTest(markers, 0, 0, 6) == null, "Structure distances at world limits");
+    byte[] pixels = Enumerable.Repeat((byte)255, 16).ToArray();
+    close.Paint(pixels, edge);
+    Check(BitConverter.ToInt32(pixels, 4) == (village.Style.Rgb | unchecked((int)0xff000000)), "Marker in corner");
+    using var csv = new StringWriter();
+    StructureLayer.WriteCsv(csv, edge, markers);
+    Check(csv.ToString().Contains("-9223372036854775808,0,village,29999999,-29999999,29999999,-29999999,0.00") &&
+        csv.ToString().Count(c => c == '\n') == 4, "Structure CSV precision");
+    var partial = StructureLayer.Find(frame with { Scale = 16 },
+        new[] { types.Single(t => t.Name == "mineshaft"), village }, CancellationToken.None);
+    Check(partial.Warnings.Count == 1 && partial.Markers.Count > 0 && partial.Markers.All(m => m.Kind == village),
+        "One oversized query should not hide other markers");
+    Console.WriteLine($"Multi-structure map, CSV and hit tests passed ({layer.Markers.Count} locations).");
+}
 var alias = Map("compatible-release-example");
 Check(NativeMap.Render(alias).SequenceEqual(NativeMap.Render(original)), "Alias differs from its base.");
 var noise = Map("temperature-octaves-example") with { Layer = 1, Scale = 4 };

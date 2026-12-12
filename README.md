@@ -6,7 +6,7 @@ CUDA is optional.
 
 | Interface | Features | Supported data |
 | --- | --- | --- |
-| [WinUI 3](winui/README.md) | Maps, coordinate grid, six climate channels, JSON presets, statistics, multi-point seed search, list import and CSV export | 85 exact Overworld releases through 26.4 plus engine aliases |
+| [WinUI 3](winui/README.md) | Maps, grid, six climate channels, structure overlays and distance list, JSON presets, statistics, multi-point seed search, list import and CSV export | 85 exact Overworld releases through 26.4 plus engine aliases |
 | Qt | Structures, relative conditions, saved searches, Lua, 48-bit generators and spawn scans | Qt version selector through 26.3, including Nether and End where supported |
 
 Open `MineBiomesViewer.exe` for WinUI or `Qt/minebiomes-viewer.exe` for Qt.

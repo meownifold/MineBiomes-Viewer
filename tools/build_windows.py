@@ -24,7 +24,10 @@ def run(*args, cwd=VIEWER, env=None):
 
 def build_qt(project, folder, jobs, env, *config):
     folder.mkdir(parents=True, exist_ok=True)
-    run("qmake", project, "CONFIG+=release", "CONFIG-=debug", *config, f"MB_PYTHON={sys.executable}",
+    # Avoid a second round of shell parsing of the Python path by qmake on Windows.
+    run(sys.executable, CORE/"tools/compile_releases.py", folder/"mb_releases.inc",
+        CORE/"version/legacy/releases.json", CORE/"version/modern/releases.json", cwd=folder, env=env)
+    run("qmake", project, "CONFIG+=release", "CONFIG-=debug", *config, "MB_PREBUILT_REGISTRY=1",
         cwd=folder, env=env)
     run("mingw32-make", "-j", str(jobs), "release", cwd=folder, env=env)
 

@@ -18,8 +18,12 @@ MB_SCRIPT = $$MINEBIOMES_ROOT/tools/compile_releases.py
 MB_LEGACY = $$MB_VERSIONS/legacy/releases.json
 MB_MODERN = $$MB_VERSIONS/modern/releases.json
 MB_INCLUDE = $$OUT_PWD/mb_releases.inc
-QMAKE_INTERNAL_INCLUDED_FILES += $$MB_SCRIPT $$MB_LEGACY $$MB_MODERN
-!system($$shell_quote($$MB_PYTHON) $$shell_quote($$MB_SCRIPT) $$shell_quote($$MB_INCLUDE) $$shell_quote($$MB_LEGACY) $$shell_quote($$MB_MODERN)): error("Failed to build release registry. Set MB_PYTHON to a Python 3 interpreter.")
+equals(MB_PREBUILT_REGISTRY, 1) {
+    !exists($$MB_INCLUDE): error("Windows packaging did not generate mb_releases.inc")
+} else {
+    QMAKE_INTERNAL_INCLUDED_FILES += $$MB_SCRIPT $$MB_LEGACY $$MB_MODERN
+    !system($$shell_quote($$MB_PYTHON) $$shell_quote($$MB_SCRIPT) $$shell_quote($$MB_INCLUDE) $$shell_quote($$MB_LEGACY) $$shell_quote($$MB_MODERN)): error("Failed to build release registry. Set MB_PYTHON to a Python 3 interpreter.")
+}
 
 !win32-msvc*: QMAKE_CFLAGS += -fno-fast-math -ffp-contract=off
 SOURCES             += \

@@ -58,6 +58,10 @@ internal static class NativeMap
     private static extern int mb_cuda_biomes(int version, long seed, int large, int scale,
         int x, int z, int y, int width, int height, [Out] int[] ids, int capacity);
 
+    [DllImport("MineBiomesCUDA", CallingConvention = Abi)]
+    private static extern int mb_cuda_climate(int version, long seed, int large, int layer, int scale,
+        int x, int z, int y, int width, int height, [Out] int[] values, int capacity);
+
     [StructLayout(LayoutKind.Sequential)]
     private struct CudaPoint { public int X, Y, Z; }
 
@@ -112,14 +116,18 @@ internal static class NativeMap
 
     private static int[]? TryGpu(NativeMapRequest r)
     {
-        if (r.Layer != 0 || r.Dimension != 0 || r.Configured ||
+        if (r.Layer is < 0 or > 6 || r.Dimension != 0 || r.Configured ||
             r.Scale is not (1 or 4) || PixelCount(r) < 4096) return null;
-        var ids = new int[PixelCount(r)];
+        var values = new int[PixelCount(r)];
         try
         {
-            int status = mb_cuda_biomes(r.Engine, r.Seed, r.LargeFlag, r.Scale, Cell(r.X, r.Scale),
-                Cell(r.Z, r.Scale), r.Y, r.Width, r.Height, ids, ids.Length);
-            return status == 0 ? ids : null;
+            int x = Cell(r.X, r.Scale), z = Cell(r.Z, r.Scale);
+            int status = r.Layer == 0
+                ? mb_cuda_biomes(r.Engine, r.Seed, r.LargeFlag, r.Scale, x, z, r.Y,
+                    r.Width, r.Height, values, values.Length)
+                : mb_cuda_climate(r.Engine, r.Seed, r.LargeFlag, r.Layer, r.Scale, x, z, r.Y,
+                    r.Width, r.Height, values, values.Length);
+            return status == 0 ? values : null;
         }
         catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
         {
@@ -132,11 +140,11 @@ internal static class NativeMap
     internal static byte[] Render(NativeMapRequest r, bool preferGpu, out bool usedGpu)
     {
         var pixels = new byte[4 * PixelCount(r)];
-        var gpuIds = preferGpu ? TryGpu(r) : null;
-        usedGpu = gpuIds != null;
-        if ((r.HasNoise || r.HasSampling) && r.Layer != 0)
+        var gpuValues = preferGpu ? TryGpu(r) : null;
+        usedGpu = gpuValues != null;
+        if ((r.HasNoise || r.HasSampling || usedGpu) && r.Layer != 0)
         {
-            int[] values = ProfileGenerator.ClimateValues(r.Region, r.Layer);
+            int[] values = gpuValues ?? ProfileGenerator.ClimateValues(r.Region, r.Layer);
             int min = cv_climate_extreme(r.Engine, r.Layer, 0), max = cv_climate_extreme(r.Engine, r.Layer, 1);
             for (int i = 0; i < values.Length; i++)
             {
@@ -150,7 +158,7 @@ internal static class NativeMap
             int[] colors = Palette.Concat((r.BiomeOverrides ?? Array.Empty<BiomeOverride>()).Select(rule => rule.Rgb)).ToArray();
             if (r.HasTable)
                 foreach (var entry in r.BiomeTable!.Biomes) colors[entry.Key] = entry.Value.Rgb;
-            var ids = gpuIds ?? Biomes(r);
+            var ids = gpuValues ?? Biomes(r);
             for (int i = 0; i < ids.Length; i++)
             {
                 int color = colors[ids[i]];

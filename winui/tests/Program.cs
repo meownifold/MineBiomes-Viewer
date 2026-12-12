@@ -118,10 +118,11 @@ foreach (var profile in exactProfiles)
     if (requireGpu && profile.SupportsClimate)
     {
         foreach (var (x, y, z, scale) in new[] { (1441, 0, 321, 1), (-29999900, -64, 29999000, 4) })
+        for (int layer = 0; layer <= 6; ++layer)
         {
-            var map = request with { X = x, Y = y, Z = z, Scale = scale, Width = 73, Height = 65 };
+            var map = request with { X = x, Y = y, Z = z, Scale = scale, Width = 73, Height = 65, Layer = layer };
             var gpu = NativeMap.Render(map, true, out bool usedGpu);
-            Check(usedGpu && gpu.SequenceEqual(NativeMap.Render(map)), $"CUDA frame {profile.Id} scale {scale}");
+            Check(usedGpu && gpu.SequenceEqual(NativeMap.Render(map)), $"CUDA frame {profile.Id} scale {scale} layer {layer}");
         }
     }
 }

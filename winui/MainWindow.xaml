@@ -66,7 +66,7 @@
                         <ComboBox x:Name="LayerBox" Header="图层" ItemTemplate="{StaticResource MapItem}"
                                   HorizontalAlignment="Stretch" SelectionChanged="LayerChanged" />
                         <CheckBox x:Name="GpuBox" Content="CUDA 地图与种子搜索" Visibility="Collapsed"
-                                  Click="GpuChanged" ToolTipService.ToolTip="支持现代主世界群系图和批量种子搜索。自定义规则、噪声图层和小批量查询会自动使用 CPU。" />
+                                  Click="GpuChanged" ToolTipService.ToolTip="支持现代主世界群系图、六项气候图层和批量种子搜索。自定义规则和小批量查询会自动使用 CPU。" />
                         <DropDownButton x:Name="StructureBox" Content="显示结构" HorizontalAlignment="Stretch"
                                         ToolTipService.ToolTip="可同时选择多种结构。标记为估算位置。">
                             <DropDownButton.Flyout>

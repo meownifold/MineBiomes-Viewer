@@ -75,8 +75,12 @@ def main():
             shutil.copy2(destination/module, qt/module)
         offline = destination/"offline"
         offline.mkdir(exist_ok=True)
-        for script in ("generate.py", "worldcheck.py", "Offline.java", "GpuBiomes.java", "README.md"):
+        for script in ("generate.py", "worldcheck.py", "README.md"):
             shutil.copy2(CUDA/"offline"/script, offline/script)
+        # The Java sources form one helper. Pick up new dependencies together
+        # with the selected version of the generator and its native modules.
+        for source in sorted((CUDA/"offline").glob("*.java")):
+            shutil.copy2(source, offline/source.name)
     notices = destination/"licenses"
     notices.mkdir(exist_ok=True)
     for src, filename in [(CORE/"LICENSE", "MineBiomes-GPL.txt"), (CUDA/"LICENSE", "MineBiomes-CUDA-GPL.txt"),

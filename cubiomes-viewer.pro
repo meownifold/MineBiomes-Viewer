@@ -90,7 +90,14 @@ linux:!android: LIBS += -ldl
 
 LUAPATH = $$PWD/lua/src
 
-TARGET = minebiomes-viewer
+viewer_paths {
+    TARGET = cuda_viewer_paths
+    CONFIG += console
+    SOURCES += tests/cuda_viewer_paths.cpp
+} else {
+    TARGET = minebiomes-viewer
+    SOURCES += src/main.cpp
+}
 
 SOURCES += \
         $$LUAPATH/lapi.c \
@@ -154,7 +161,6 @@ SOURCES += \
         src/tablocations.cpp \
         src/tabstructures.cpp \
         src/mainwindow.cpp \
-        src/main.cpp \
         src/util.cpp \
         $$CUDA_BACKEND/viewercuda.cpp \
         src/widgets.cpp \

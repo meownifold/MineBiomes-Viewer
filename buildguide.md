@@ -51,6 +51,29 @@ adapter on every release, replays 41,400 quart samples on the Qt adapter,
 and checks that the deployed CLI runs with only the system DLL directory
 on PATH. With CUDA it also requires an NVIDIA GPU, checks the 33 modern
 WinUI releases and compares fixed-height and surface scans in three modes.
+It also checks the map workers, structure batches and translated menu offscreen.
+The precision test includes negative seeds, both presets, distant coordinates,
+the world floor and known biome transitions. Exact, checked and queued must
+agree everywhere. Mixed is an optional approximation and its differences are
+reported separately.
+
+After a version-specific change run the affected engine's edge tests. For
+release acceptance, run the full core and CUDA suites (including the
+multi-seed replay with `--all`) and this packaging test. The Qt adapter
+supports versions through 26.3. WinUI exercises every exact release.
+
+## Sources and automated builds
+
+Run `python tools/source_bundle.py MineBiomes-source.zip` from a Git
+checkout to export the three committed trees plus their revisions. Local
+edits are excluded. When updating the core or CUDA pin in
+`.github/workflows/build.yml`, publish the corresponding commits before
+triggering a hosted build. Forks can set `MINEBIOMES_REPOSITORY` and
+`MINEBIOMES_CUDA_REPOSITORY` to their owner/repository names.
+The Windows hosted job produces a CPU build. Validate the GPU package
+on a CUDA machine with the command above.
+
+## Standalone WinUI
 
 For WinUI alone use
 

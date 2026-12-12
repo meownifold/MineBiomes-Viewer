@@ -1,5 +1,6 @@
 // Differential checks over signed seeds, map edges, alternate generators and
 // the per-version biome trees. The checked mode must agree at every block.
+#include "src/biomeengine.h"
 #include "src/spawnbiomes.h"
 #include <QCoreApplication>
 #include <algorithm>
@@ -28,11 +29,11 @@ static bool boundaryCases()
     std::vector<int> ids(64*64);
     for (const Case &c : cases) {
         Generator g;
-        setupGenerator(&g,MC_26_3,0);
+        setupGenerator(&g,MC_26_2,0);
         applySeed(&g,DIM_OVERWORLD,uint64_t(c.seed));
         Range r{4,c.x,c.z,64,64,c.y,1};
-        if (getBiomeAt(&g,4,c.x,c.y,c.z)!=c.expected) return false;
-        for (auto p : {ClimatePrecision::Mixed,ClimatePrecision::Checked,ClimatePrecision::Exact}) {
+        if (viewerBiomeAt(&g,4,c.x,c.y,c.z)!=c.expected) return false;
+        for (auto p : {ClimatePrecision::Mixed,ClimatePrecision::Checked,ClimatePrecision::Queued,ClimatePrecision::Exact}) {
             int expected = p==ClimatePrecision::Mixed ? c.approximate : c.expected;
             if (!cudaOverworldBiomeTile(g,r,ids.data(),p) || ids[0]!=expected) return false;
         }
@@ -58,14 +59,15 @@ int main(int argc,char **argv)
             int width=trial%8==0 ? 1 : 131, height=trial%8==0 ? 4097 : 117;
             for (int mode=0; mode<3; ++mode) {
                 int scale=mode==1 ? 4 : 1, y=int(randomBits()%384)-64;
-                Range r{scale,x/scale,z/scale,width,height,scale==4 ? y>>2 : y,1};
+                if (trial%4==0) y=-64;
+                Range r{scale,viewerCell(x,scale),viewerCell(z,scale),width,height,viewerCellY(y,scale),1};
                 bool surface=mode==2;
                 int n=width*height;
                 std::vector<int> cpu(getMinCacheSize(&g,scale,width,1,height)), cy(n);
                 std::vector<int> gpu(cpu.size()),gy(n);
-                if (surface ? !genEstimatedSurface(g,r,cpu.data(),cy.data()) : genBiomes(&g,cpu.data(),r)!=0)
+                if (surface ? !genEstimatedSurface(g,r,cpu.data(),cy.data()) : viewerGenerate(&g,cpu.data(),r)!=0)
                     return 1;
-                for (auto p : {ClimatePrecision::Exact,ClimatePrecision::Mixed,ClimatePrecision::Checked}) {
+                for (auto p : {ClimatePrecision::Exact,ClimatePrecision::Mixed,ClimatePrecision::Checked,ClimatePrecision::Queued}) {
                     bool ok=surface ? cudaOverworldSurfaceTile(g,r,gpu.data(),gy.data(),p) :
                                       cudaOverworldBiomeTile(g,r,gpu.data(),p);
                     if (!ok) return 2;
@@ -87,8 +89,8 @@ int main(int argc,char **argv)
                     for (int i=0; i<n; i+=101) {
                         int bx=r.x+i%width,bz=r.z+i/width;
                         float estimate;
-                        if (mapApproxHeight(&estimate,nullptr,&g,nullptr,bx>>2,bz>>2,1,1) ||
-                            int(std::floor(estimate))!=cy[i] || getBiomeAt(&g,1,bx,cy[i],bz)!=cpu[i]) return 4;
+                        if (viewerApproxHeight(&estimate,nullptr,&g,nullptr,bx>>2,bz>>2,1,1) ||
+                            int(std::floor(estimate))!=cy[i] || viewerBiomeAt(&g,1,bx,cy[i],bz)!=cpu[i]) return 4;
                     }
                     surfaces+=n;
                 }
@@ -98,7 +100,7 @@ int main(int argc,char **argv)
     }
     auto stats=viewerCudaPrecisionStats();
     std::printf("compared=%llu surface_heights=%llu mixed_id_diff=%llu mixed_height_diff=%llu "
-        "max_mixed_height_delta=%d exact_errors=0 checked_errors=0 checked_columns=%llu refinements=%llu\n",
+        "max_mixed_height_delta=%d exact_errors=0 checked_errors=0 queued_errors=0 checked_columns=%llu refinements=%llu\n",
         (unsigned long long)total,(unsigned long long)surfaces,(unsigned long long)mixedIds,
         (unsigned long long)mixedHeights,heightDelta,(unsigned long long)stats.columns,
         (unsigned long long)stats.recomputed);

@@ -22,9 +22,9 @@ def run(*args, cwd=VIEWER, env=None):
     subprocess.run(args, cwd=cwd, env=env, check=True)
 
 
-def build_qt(project, folder, jobs, env):
+def build_qt(project, folder, jobs, env, *config):
     folder.mkdir(parents=True, exist_ok=True)
-    run("qmake", project, "CONFIG+=release", "CONFIG-=debug", f"MB_PYTHON={sys.executable}",
+    run("qmake", project, "CONFIG+=release", "CONFIG-=debug", *config, f"MB_PYTHON={sys.executable}",
         cwd=folder, env=env)
     run("mingw32-make", "-j", str(jobs), "release", cwd=folder, env=env)
 
@@ -86,6 +86,21 @@ def main():
         build_qt(VIEWER/"tests/qt_engine.pro", work/"qt-test", args.jobs, env)
         run(sys.executable, "tests/replay_qt.py", work/"qt-test/release/qt_engine.exe",
             *(["--cuda-viewer", exe] if args.cuda else []), env=env)
+        if args.cuda:
+            # Use the modules that will ship. The full viewer worker test is
+            # a second executable with a different main and an offscreen menu.
+            checks = [
+                ("qt-scan", "tests/qt_scan.pro", "cuda_biome_precision.exe", []),
+                ("qt-paths", "cubiomes-viewer.pro", "cuda_viewer_paths.exe", ["CONFIG+=viewer_paths"]),
+            ]
+            for folder, project, program, config in checks:
+                build_qt(VIEWER/project, work/folder, args.jobs, env, *config)
+                binary = work/folder/"release"/program
+                for module in modules:
+                    shutil.copy2(qt/module, binary.parent/module)
+                run(binary, env=env)
+                if program == "cuda_viewer_paths.exe":
+                    run(binary, "--menu", env={**env, "QT_QPA_PLATFORM": "offscreen"})
         # Run the distributed CLI without relying on the Qt SDK's PATH.
         runtime = os.environ.copy()
         runtime["PATH"] = os.path.join(os.environ["SystemRoot"], "System32")

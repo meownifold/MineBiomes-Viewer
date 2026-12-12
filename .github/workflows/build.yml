@@ -2,107 +2,114 @@ name: Build and Release
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches: [main, trunk, refactor/minebiomes, codex/cuda-and-cpu-profiles]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
-    name: Build on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
-        include:
-          - os: ubuntu-latest
-            qt-version: '5.15.2'
-            artifact: cubiomes-viewer-linux.tar.gz
-          - os: windows-latest
-            qt-version: '5.15.2'
-            artifact: cubiomes-viewer-windows.zip
-
+        os: [ubuntu-24.04, windows-2022, macos-15]
+    runs-on: ${{ matrix.os }}
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          submodules: recursive
-
-      - name: Install Qt (Windows)
-        if: matrix.os == 'windows-latest'
-        uses: jurplel/install-qt-action@v3
+          path: MineBiomes-Viewer
+          persist-credentials: false
+      - uses: actions/checkout@v4
         with:
-          version: ${{ matrix.qt-version }}
-          host: 'windows'
-          target: 'desktop'
-          arch: 'win64_msvc2019_64'
-          archives: 'qtbase qttools'
-
-      - name: Install Qt (Linux)
-        if: matrix.os == 'ubuntu-latest'
-        uses: jurplel/install-qt-action@v3
+          repository: ${{ vars.MINEBIOMES_REPOSITORY || 'meownifold/MineBiomes' }}
+          ref: '976596cd6767d2d1cde0eae42930de64bfe5726c'
+          path: MineBiomes
+          persist-credentials: false
+      - uses: actions/checkout@v4
         with:
-          version: ${{ matrix.qt-version }}
-          host: 'linux'
-          target: 'desktop'
-          arch: 'gcc_64'
-          archives: 'qtbase qttools'
+          repository: ${{ vars.MINEBIOMES_CUDA_REPOSITORY || (github.repository == 'meownifold/cubiomes-viewer' && 'meownifold/cubiomes-cuda' || 'meownifold/MineBiomes-CUDA') }}
+          ref: 'c7bf49838e72f6c5f704bed01d8333b826218c6e'
+          path: MineBiomes-CUDA
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
 
-      - name: Setup MSVC
-        if: matrix.os == 'windows-latest'
-        uses: ilammy/msvc-dev-cmd@v1
-
-      - name: Build (Linux)
-        if: matrix.os == 'ubuntu-latest'
+      - name: Run the full CPU release replay and export clean sources
+        if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libgl1-mesa-dev
-          qmake cubiomes-viewer.pro CONFIG+=release
-          make
-          ls -R
-          if [ -f "cubiomes-viewer" ]; then
-            tar -czvf cubiomes-viewer-linux.tar.gz cubiomes-viewer
-          elif [ -f "release/cubiomes-viewer" ]; then
-            tar -czvf cubiomes-viewer-linux.tar.gz -C release cubiomes-viewer
-          elif [ -f "bin/cubiomes-viewer" ]; then
-            tar -czvf cubiomes-viewer-linux.tar.gz -C bin cubiomes-viewer
+          cmake -S MineBiomes -B native -DCMAKE_BUILD_TYPE=Release -DCUBIOMES_PROFILE_BUILD_TESTS=ON
+          cmake --build native -j 4
+          ctest --test-dir native --output-on-failure
+          python MineBiomes-Viewer/tools/source_bundle.py dist/MineBiomes-source.zip
+
+      - uses: jurplel/install-qt-action@v4
+        if: runner.os != 'Windows'
+        with:
+          version: '6.8.3'
+          cache: true
+      - name: Build and smoke test Qt
+        if: runner.os != 'Windows'
+        run: |
+          mkdir -p qt dist
+          cd qt
+          qmake ../MineBiomes-Viewer/cubiomes-viewer.pro CONFIG+=release CONFIG-=debug
+          make -j 4
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            macdeployqt minebiomes-viewer.app -dmg -codesign=-
+            app=minebiomes-viewer.app/Contents/MacOS/minebiomes-viewer
+            cp minebiomes-viewer.dmg ../dist/MineBiomes-Viewer-macos.dmg
           else
-            echo "Executable not found!"
-            find . -maxdepth 2 -executable -type f
-            exit 1
+            app=minebiomes-viewer
+            tar -czf ../dist/MineBiomes-Viewer-linux-x64.tar.gz "$app" -C ../MineBiomes-Viewer LICENSE README.md
           fi
+          "./$app" --scan-spawn-biomes --side 129 --seed 3 --out smoke.csv
+          test -s smoke.csv
 
-      - name: Build (Windows)
-        if: matrix.os == 'windows-latest'
-        shell: cmd
-        run: |
-          if not defined VCToolsInstallDir (echo VCToolsInstallDir is not set & exit /b 1)
-          set "PATH=%VCToolsInstallDir%\bin\Hostx64\x64;%PATH%"
-          where link
-          qmake cubiomes-viewer.pro CONFIG+=release
-          nmake
-          dir /s
-          mkdir cubiomes-viewer
-          if exist release\cubiomes-viewer.exe (
-            copy release\cubiomes-viewer.exe cubiomes-viewer\
-          ) else if exist debug\cubiomes-viewer.exe (
-            copy debug\cubiomes-viewer.exe cubiomes-viewer\
-          ) else if exist cubiomes-viewer.exe (
-            copy cubiomes-viewer.exe cubiomes-viewer\
-          ) else (
-            echo Executable not found!
-            dir /s *.exe
-            exit 1
-          )
-          windeployqt --dir cubiomes-viewer cubiomes-viewer\cubiomes-viewer.exe --compiler-runtime --no-translations --no-system-d3d-compiler --no-opengl-sw --no-angle
-          7z a -tzip "${{ matrix.artifact }}" cubiomes-viewer\
-
-      - name: Upload Release Assets
-        uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/')
+      - uses: actions/setup-dotnet@v4
+        if: runner.os == 'Windows'
         with:
-          files: ${{ matrix.artifact }}
+          dotnet-version: '8.0.x'
+      - uses: jurplel/install-qt-action@v4
+        if: runner.os == 'Windows'
+        with:
+          version: '6.8.3'
+          arch: win64_mingw
+          tools: tools_mingw1310
+          cache: true
+      - name: Package WinUI and Qt with CPU tests
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $kit = Join-Path $env:QT_ROOT_DIR '../../Tools/mingw1310_64/bin' -Resolve
+          $env:PATH = "$kit;$env:PATH"
+          python MineBiomes-Viewer/tools/build_windows.py --build windows --test --zip -j 4
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory dist
+          Copy-Item windows/MineBiomes-Viewer-win-x64.zip dist/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MineBiomes-${{ runner.os }}
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: MineBiomes-*
+          merge-multiple: true
+          path: dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
           fail_on_unmatched_files: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

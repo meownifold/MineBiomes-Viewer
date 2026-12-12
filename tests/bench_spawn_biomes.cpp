@@ -1,5 +1,6 @@
 // End-to-end benchmark of the viewer's CPU and CUDA biome tile paths.
 // Use --compare-precision to time all three modes in six balanced orders.
+#include "src/biomeengine.h"
 #include "viewercuda.h"
 #include "src/spawnbiomes.h"
 #include "cubiomes/util.h"
@@ -29,42 +30,14 @@ struct Scan {
     double seconds;
 };
 
-// QWorld::estimateSurface uses floor(mapApproxHeight(x >> 2, z >> 2)).
-// Cache climate samples by their selected quart cell on both backends.
-static void surfaceTile(Generator &g, Range r, int *ids, bool gpu, int *returnedHeights = nullptr,
-                        ClimatePrecision precision = ClimatePrecision::Exact)
+// Use the same fallback and CUDA surface routines as the viewer. Independent
+// point checks for both the estimated height and biome live in qt_scan.
+static void surfaceTile(Generator &g, Range r, int *ids, bool gpu, int *heights,
+                        ClimatePrecision precision)
 {
-    if (gpu) {
-        if (!cudaOverworldSurfaceTile(g,r,ids,returnedHeights,precision)) std::exit(2);
-        return;
-    }
-    int qx = r.x >> 2, qz = r.z >> 2;
-    int qw = ((r.x + tile-1) >> 2) - qx + 1;
-    int qh = ((r.z + tile-1) >> 2) - qz + 1;
-    std::vector<float> estimates(qw*qh);
-    if (mapApproxHeight(estimates.data(), nullptr, &g, nullptr, qx, qz, qw, qh)) std::exit(4);
-    std::vector<int> heights(tile*tile), indices(tile*tile);
-    for (int z=0; z<tile; ++z)
-        for (int x=0; x<tile; ++x)
-            heights[z*tile+x] = (int)std::floor(estimates[(((r.z+z)>>2)-qz)*qw+((r.x+x)>>2)-qx]);
-    auto bounds = std::minmax_element(heights.begin(), heights.end());
-    Range src = getVoronoiSrcRange(r);
-    int low = (*bounds.first-2) >> 2, high = ((*bounds.second-2) >> 2)+1;
-    if (returnedHeights) std::copy(heights.begin(),heights.end(),returnedHeights);
-    for (int i=0; i<tile*tile; ++i) {
-            int x,y4,z;
-            voronoiAccess3D(g.sha,r.x+i%tile,heights[i],r.z+i/tile,&x,&y4,&z);
-            indices[i] = ((y4-low)*src.sz+z-src.z)*src.sx+x-src.x;
-    }
-    std::vector<int> biomes((high-low+1)*src.sz*src.sx,-1);
-    for (int i=0; i<tile*tile; ++i) {
-        int idx = indices[i];
-        int &id = biomes.at(idx);
-        if (id == -1)
-            id = sampleBiomeNoise(&g.bn,nullptr,src.x+idx%src.sx,
-                low+idx/(src.sx*src.sz),src.z+(idx/src.sx)%src.sz,nullptr,0);
-        ids[i] = id;
-    }
+    bool ok = gpu ? cudaOverworldSurfaceTile(g, r, ids, heights, precision)
+                  : genEstimatedSurface(g, r, ids, heights);
+    if (!ok) std::exit(gpu ? 2 : 4);
 }
 
 Scan scan(uint64_t seed, bool gpu, bool surface, ClimatePrecision precision)
@@ -95,7 +68,7 @@ int main(int argc, char **argv)
     Range warm{1, 0, 0, 64, 64, y, 1};
     std::vector<int> cache(getMinCacheSize(&g, 1, 64, 1, 64));
     const auto init = Clock::now();
-    if (genBiomes(&g, cache.data(), warm) || !cudaOverworldBiomeTile(g,warm,cache.data()))
+    if (viewerGenerate(&g, cache.data(), warm) || !cudaOverworldBiomeTile(g,warm,cache.data()))
         return 2;
     std::printf("warmup %.3f s\n", std::chrono::duration<double>(Clock::now()-init).count());
     std::vector<uint64_t> seeds;
@@ -213,7 +186,7 @@ int main(int argc, char **argv)
                         surfaceTile(g,r,gpu.data(),true,gpuY.data(),precision);
                     } else {
                         bool ok=compareQueue ? cudaOverworldBiomeTile(g,r,cpu.data(),ClimatePrecision::Checked)
-                                             : genBiomes(&g,cpu.data(),r)==0;
+                                             : viewerGenerate(&g,cpu.data(),r)==0;
                         if (!ok || !cudaOverworldBiomeTile(g,r,gpu.data(),precision)) return 2;
                     }
                     for (int i=0; i<tile*tile; ++i) {

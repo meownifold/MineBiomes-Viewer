@@ -1,5 +1,6 @@
-// Link against the viewer's release objects except main.o. Test the same map
-// workers that paint the GUI and generate session conditions for headless tests.
+// Build with CONFIG+=viewer_paths. Exercise the actual map workers and
+// generate session conditions for headless tests.
+#include "src/biomeengine.h"
 #include "src/world.h"
 #include "src/mainwindow.h"
 #include "src/util.h"
@@ -43,7 +44,7 @@ static void mapTiles()
             for (int scale : {1,4}) {
                 level.scale = scale;
                 level.blocks = level.pixs*scale;
-                for (int height : {-63,63,319}) {
+                for (int height : {-64,-63,63,319}) {
                     level.wi.y = height;
                     int tileX = 29998000/level.blocks, tileZ = -73;
                     setViewerCudaEnabled(false);
@@ -61,7 +62,7 @@ static void mapTiles()
             }
         }
     }
-    std::printf("GUI map matched at %llu pixels (8 versions, 1:1/1:4, normal/large, 3 heights)\n",
+    std::printf("GUI map matched at %llu pixels (8 versions, 1:1/1:4, normal/large, 4 heights)\n",
                 (unsigned long long)blocks);
 }
 
@@ -102,7 +103,7 @@ static void interleavedSeedListAndMap()
     applySeed(&g,DIM_OVERWORLD,3);
     Range r{1,-125,91,129,131,63,1};
     std::vector<int> expected(getMinCacheSize(&g,1,r.sx,1,r.sz)),actual(expected.size());
-    require(genBiomes(&g,expected.data(),r)==0,"reference tile");
+    require(viewerGenerate(&g,expected.data(),r)==0,"reference tile");
     require(cudaOverworldBiomeTile(g,r,actual.data(),ClimatePrecision::Checked),"prepare biome model");
     StructureConfig sc;
     require(getStructureConfig_default(Village,MC_1_12,&sc),"list placement config");
